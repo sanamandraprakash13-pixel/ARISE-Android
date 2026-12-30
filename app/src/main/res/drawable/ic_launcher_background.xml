@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Deep obsidian-to-twilight backdrop -->
+    <path android:pathData="M0,0h108v108h-108z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="54"
+                android:endY="108"
+                android:startX="54"
+                android:startY="0"
+                android:type="linear">
+                <item android:color="#23123A" android:offset="0.0" />
+                <item android:color="#130D24" android:offset="0.52" />
+                <item android:color="#090A14" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Warm radial sunrise glow behind the sun -->
+    <path android:pathData="M54,30m-44,0a44,44 0,1 1,88 0a44,44 0,1 1,-88 0">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:centerX="54"
+                android:centerY="30"
+                android:gradientRadius="44"
+                android:type="radial">
+                <item android:color="#66F59E0B" android:offset="0.0" />
+                <item android:color="#28EA580C" android:offset="0.45" />
+                <item android:color="#00090A14" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+</vector>

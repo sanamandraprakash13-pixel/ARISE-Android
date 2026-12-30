@@ -1,0 +1,123 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Subtle orbital halo ring around the rising Sun -->
+    <path
+        android:pathData="M54,30m-14.5,0a14.5,14.5 0,1 1,29 0a14.5,14.5 0,1 1,-29 0"
+        android:strokeWidth="1.2"
+        android:strokeColor="#44FDE68A" />
+
+    <!-- Luminous Sun Core -->
+    <path android:pathData="M54,30m-9.2,0a9.2,9.2 0,1 1,18.4 0a9.2,9.2 0,1 1,-18.4 0">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:centerX="54"
+                android:centerY="28"
+                android:gradientRadius="11"
+                android:type="radial">
+                <item android:color="#FFFFFF" android:offset="0.0" />
+                <item android:color="#FEF08A" android:offset="0.45" />
+                <item android:color="#F59E0B" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Lower Sweeping Wing Layer (Deep Crimson-Coral Gradient) -->
+    <path android:pathData="M54,67 C43,66 32,61 25,52 C31,55 38,56 45,55 C35,51 27,44 22,33 C31,40 42,46 54,53 C66,46 77,40 86,33 C81,44 73,51 63,55 C70,56 77,55 83,52 C76,61 65,66 54,67 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="54"
+                android:endY="72"
+                android:startX="54"
+                android:startY="32"
+                android:type="linear">
+                <item android:color="#FB923C" android:offset="0.0" />
+                <item android:color="#EA580C" android:offset="0.55" />
+                <item android:color="#BE123C" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Upper Aerodynamic Wing Blades (Gold-to-Coral Gradient) -->
+    <path android:pathData="M54,57 C45,50 35,44 26,35 C31,46 39,53 50,59 L54,65 L58,59 C69,53 77,46 82,35 C73,44 63,50 54,57 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="54"
+                android:endY="66"
+                android:startX="54"
+                android:startY="35"
+                android:type="linear">
+                <item android:color="#FEF08A" android:offset="0.0" />
+                <item android:color="#FBBF24" android:offset="0.5" />
+                <item android:color="#F97316" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Inner Bright Wing Highlight Accents -->
+    <path android:pathData="M54,51 C47,47 41,43 35,38 C39,45 45,50 54,55 C63,50 69,45 73,38 C67,43 61,47 54,51 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="54"
+                android:endY="56"
+                android:startX="54"
+                android:startY="38"
+                android:type="linear">
+                <item android:color="#FFFFFF" android:offset="0.0" />
+                <item android:color="#FDE047" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Sleek Upward-Soaring Phoenix Head & Torso -->
+    <path android:pathData="M54,38 C51.6,41.8 50.6,46 51.3,51.5 L54,66 L56.7,51.5 C57.4,46 56.4,41.8 54,38 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="54"
+                android:endY="66"
+                android:startX="54"
+                android:startY="38"
+                android:type="linear">
+                <item android:color="#FFFFFF" android:offset="0.0" />
+                <item android:color="#FEF08A" android:offset="0.55" />
+                <item android:color="#F59E0B" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Twin Stylized Rising Tail Ribbons -->
+    <path android:pathData="M54,66 C49.5,72 45.5,77 44,85 C48,81 51.2,77 54,73 C56.8,77 60,81 64,85 C62.5,77 58.5,72 54,66 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="54"
+                android:endY="86"
+                android:startX="54"
+                android:startY="66"
+                android:type="linear">
+                <item android:color="#FB923C" android:offset="0.0" />
+                <item android:color="#E11D48" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Center Luminous Tail Spear -->
+    <path android:pathData="M54,68 C52.4,74 52.2,80.5 54,88 C55.8,80.5 55.6,74 54,68 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="54"
+                android:endY="88"
+                android:startX="54"
+                android:startY="68"
+                android:type="linear">
+                <item android:color="#FEF08A" android:offset="0.0" />
+                <item android:color="#F97316" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+</vector>
