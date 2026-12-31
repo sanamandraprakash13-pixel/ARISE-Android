@@ -209,6 +209,7 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun updateSleepSchedule(bedtimeMinutes: Int, wakeMinutes: Int) {
         sleepPreferences.updateSchedule(bedtimeMinutes, wakeMinutes)
+        TimetableWidgetProvider.requestWidgetUpdate(appContext)
     }
 
     fun startSleep(onStarted: (SleepSession) -> Unit = {}) {
@@ -219,6 +220,7 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
                 targetWakeMinutes = cfg.wakeMinutes
             )
             nowMillisFlow.value = System.currentTimeMillis()
+            TimetableWidgetProvider.requestWidgetUpdate(appContext)
             onStarted(session)
         }
     }
@@ -227,6 +229,7 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
         viewModelScope.launch {
             val completed = repository.wakeUpFromActiveSleep()
             nowMillisFlow.value = System.currentTimeMillis()
+            TimetableWidgetProvider.requestWidgetUpdate(appContext)
             onCompleted(completed)
         }
     }

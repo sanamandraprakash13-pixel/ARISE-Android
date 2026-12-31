@@ -66,6 +66,7 @@
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
                 <action android:name="com.dayflow.timetable.widget.ACTION_TOGGLE_TASK" />
+                <action android:name="com.dayflow.timetable.widget.ACTION_TOGGLE_SLEEP" />
                 <action android:name="com.dayflow.timetable.widget.ACTION_REFRESH" />
             </intent-filter>
             <meta-data

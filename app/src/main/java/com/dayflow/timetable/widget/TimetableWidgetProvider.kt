@@ -7,6 +7,7 @@ import android.appwidget.AppWidgetProviderInfo
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -14,6 +15,9 @@ import android.widget.RemoteViews
 import com.dayflow.timetable.MainActivity
 import com.dayflow.timetable.R
 import com.dayflow.timetable.data.AppDatabase
+import com.dayflow.timetable.data.SleepPreferences
+import com.dayflow.timetable.data.model.ScheduleTask
+import com.dayflow.timetable.data.model.SleepSession
 import com.dayflow.timetable.domain.StreakEngine
 import com.dayflow.timetable.notifications.NotificationHelper
 import com.dayflow.timetable.notifications.TaskAlarmScheduler
@@ -83,11 +87,35 @@ class TimetableWidgetProvider : AppWidgetProvider() {
                                 TaskAlarmScheduler.scheduleTask(context, task.copy(isCompleted = false))
                             }
                         }
-                        val manager = AppWidgetManager.getInstance(context)
-                        val ids = manager.getAppWidgetIds(
-                            ComponentName(context, TimetableWidgetProvider::class.java)
-                        )
-                        updateAllWidgets(context, manager, ids)
+                        refreshAllWidgetInstances(context)
+                    } finally {
+                        pendingResult.finish()
+                    }
+                }
+            }
+
+            ACTION_TOGGLE_SLEEP -> {
+                val pendingResult = goAsync()
+                CoroutineScope(Dispatchers.IO).launch {
+                    try {
+                        val sleepDao = AppDatabase.getInstance(context).sleepSessionDao()
+                        val active = sleepDao.getActiveSession()
+                        val nowMillis = System.currentTimeMillis()
+                        if (active == null) {
+                            val cfg = SleepPreferences(context).config.value
+                            sleepDao.insert(
+                                SleepSession(
+                                    dateIso = LocalDate.now().toString(),
+                                    targetBedtimeMinutes = cfg.bedtimeMinutes,
+                                    targetWakeMinutes = cfg.wakeMinutes,
+                                    sleepStartMillis = nowMillis,
+                                    wakeEndMillis = null
+                                )
+                            )
+                        } else {
+                            sleepDao.update(active.copy(wakeEndMillis = nowMillis))
+                        }
+                        refreshAllWidgetInstances(context)
                     } finally {
                         pendingResult.finish()
                     }
@@ -98,17 +126,21 @@ class TimetableWidgetProvider : AppWidgetProvider() {
                 val pendingResult = goAsync()
                 CoroutineScope(Dispatchers.IO).launch {
                     try {
-                        val manager = AppWidgetManager.getInstance(context)
-                        val ids = manager.getAppWidgetIds(
-                            ComponentName(context, TimetableWidgetProvider::class.java)
-                        )
-                        updateAllWidgets(context, manager, ids)
+                        refreshAllWidgetInstances(context)
                     } finally {
                         pendingResult.finish()
                     }
                 }
             }
         }
+    }
+
+    private suspend fun refreshAllWidgetInstances(context: Context) {
+        val manager = AppWidgetManager.getInstance(context)
+        val ids = manager.getAppWidgetIds(
+            ComponentName(context, TimetableWidgetProvider::class.java)
+        )
+        updateAllWidgets(context, manager, ids)
     }
 
     private suspend fun updateAllWidgets(
@@ -120,10 +152,15 @@ class TimetableWidgetProvider : AppWidgetProvider() {
 
         val today = LocalDate.now()
         val todayIso = today.toString()
-        val dao = AppDatabase.getInstance(context).scheduleTaskDao()
+        val db = AppDatabase.getInstance(context)
+        val dao = db.scheduleTaskDao()
         val tasks = dao.getTasksForDate(todayIso)
         val allTasks = dao.observeAllTasks().first()
         val dayStreak = StreakEngine.computeStreaks(allTasks, today).dayStreak.currentStreak
+
+        val activeSleep = db.sleepSessionDao().getActiveSession()
+        val sleepConfig = SleepPreferences(context).config.value
+        val nowMillis = System.currentTimeMillis()
 
         val total = tasks.size
         val completed = tasks.count { it.isCompleted }
@@ -140,6 +177,12 @@ class TimetableWidgetProvider : AppWidgetProvider() {
             currentTask != null -> "Now: ${currentTask.title}"
             nextTask != null -> "$completed/$total • Next ${nextTask.formattedStartTime()}"
             else -> "$completed/$total done"
+        }
+
+        val sleepStatusText = if (activeSleep != null) {
+            "Sleeping since ${activeSleep.formattedStartTime()} • ${activeSleep.formattedDuration(nowMillis)}"
+        } else {
+            "Sleep • ${ScheduleTask.formatMinutes(sleepConfig.bedtimeMinutes)} – ${ScheduleTask.formatMinutes(sleepConfig.wakeMinutes)}"
         }
 
         for (appWidgetId in appWidgetIds) {
@@ -160,6 +203,30 @@ class TimetableWidgetProvider : AppWidgetProvider() {
             views.setTextViewText(R.id.widget_streak_badge, "\uD83D\uDD25 ${dayStreak}d")
             views.setTextViewText(R.id.widget_progress_badge, "$pct%")
             views.setProgressBar(R.id.widget_progress_bar, 100, pct, false)
+
+            // Bind Sleep / Wake Up quick action bar
+            views.setTextViewText(R.id.widget_sleep_status, sleepStatusText)
+            if (activeSleep != null) {
+                views.setTextViewText(R.id.widget_sleep_button, "\u2600 Wake Up")
+                views.setInt(R.id.widget_sleep_button, "setBackgroundResource", R.drawable.widget_wake_btn_bg)
+                views.setTextColor(R.id.widget_sleep_button, Color.parseColor("#0F172A"))
+            } else {
+                views.setTextViewText(R.id.widget_sleep_button, "\uD83C\uDF19 Sleep")
+                views.setInt(R.id.widget_sleep_button, "setBackgroundResource", R.drawable.widget_sleep_btn_bg)
+                views.setTextColor(R.id.widget_sleep_button, Color.WHITE)
+            }
+
+            val sleepToggleIntent = Intent(context, TimetableWidgetProvider::class.java).apply {
+                action = ACTION_TOGGLE_SLEEP
+            }
+            val sleepTogglePending = PendingIntent.getBroadcast(
+                context,
+                appWidgetId + 3000,
+                sleepToggleIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            views.setOnClickPendingIntent(R.id.widget_sleep_button, sleepTogglePending)
+            views.setOnClickPendingIntent(R.id.widget_sleep_row, sleepTogglePending)
 
             val openAppIntent = Intent(context, MainActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -216,6 +283,7 @@ class TimetableWidgetProvider : AppWidgetProvider() {
 
     companion object {
         const val ACTION_TOGGLE_TASK = "com.dayflow.timetable.widget.ACTION_TOGGLE_TASK"
+        const val ACTION_TOGGLE_SLEEP = "com.dayflow.timetable.widget.ACTION_TOGGLE_SLEEP"
         const val ACTION_REFRESH = "com.dayflow.timetable.widget.ACTION_REFRESH"
         const val EXTRA_TASK_ID = "extra_widget_task_id"
 
