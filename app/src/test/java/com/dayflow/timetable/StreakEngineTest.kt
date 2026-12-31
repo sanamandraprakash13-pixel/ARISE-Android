@@ -1,5 +1,6 @@
 package com.dayflow.timetable
 
+import com.dayflow.timetable.data.model.CircadianPhase
 import com.dayflow.timetable.data.model.ScheduleTask
 import com.dayflow.timetable.data.model.TaskCategory
 import com.dayflow.timetable.domain.StreakEngine
@@ -16,9 +17,6 @@ class StreakEngineTest {
         val tasks = mutableListOf<ScheduleTask>()
         var idCounter = 1L
 
-        // 5 consecutive days of "Morning Meditation" completed (Fib 5 badge!)
-        // On day -3, "Workout" was missed, so Day Streak is 3 (today, -1, -2 -> Fib 3 badge!)
-        // while "Morning Meditation" task streak is 5 (Fib 5 badge!) and "Workout" task streak is 3 (Fib 3 badge!)
         for (offset in 0L..4L) {
             val date = today.minusDays(offset).toString()
             tasks.add(
@@ -26,8 +24,9 @@ class StreakEngineTest {
                     id = idCounter++,
                     dateIso = date,
                     title = "Morning Meditation",
-                    startMinutes = 6 * 60 + 30,
-                    endMinutes = 6 * 60 + 50,
+                    orderIndex = 0,
+                    durationMinutes = 15,
+                    circadianPhaseName = CircadianPhase.WAKE_UP.name,
                     categoryName = TaskCategory.SPIRITUALITY.name,
                     isCompleted = true
                 )
@@ -37,8 +36,9 @@ class StreakEngineTest {
                     id = idCounter++,
                     dateIso = date,
                     title = "Workout",
-                    startMinutes = 7 * 60,
-                    endMinutes = 7 * 60 + 45,
+                    orderIndex = 1,
+                    durationMinutes = 45,
+                    circadianPhaseName = CircadianPhase.AFTERNOON_WAVE.name,
                     categoryName = TaskCategory.HEALTH.name,
                     isCompleted = offset != 3L
                 )
@@ -47,7 +47,6 @@ class StreakEngineTest {
 
         val summary = StreakEngine.computeStreaks(tasks, today)
 
-        // Day streak: days 0, 1, 2 are 100% completed -> streak = 3 (Fib 3: Triad)
         assertEquals(3, summary.dayStreak.currentStreak)
         assertEquals(3, summary.dayStreak.bestStreak)
         assertEquals(3, summary.dayStreak.currentBadge?.milestone)
@@ -55,7 +54,6 @@ class StreakEngineTest {
         assertEquals(5, summary.dayStreak.nextBadge.milestone)
         assertEquals(listOf(1, 2, 3), summary.dayStreak.unlockedBadges.map { it.milestone })
 
-        // Task streaks separately
         val meditation = summary.taskStreaks.first { it.displayTitle == "Morning Meditation" }
         assertEquals(5, meditation.currentStreak)
         assertEquals(5, meditation.bestStreak)

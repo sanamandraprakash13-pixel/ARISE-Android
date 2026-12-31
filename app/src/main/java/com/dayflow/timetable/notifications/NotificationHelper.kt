@@ -46,7 +46,7 @@ object NotificationHelper {
             "Alarm Clock Reminders",
             NotificationManager.IMPORTANCE_HIGH
         ).apply {
-            description = "Full-screen alarm clock alerts for critical scheduled tasks."
+            description = "Full-screen alarm clock alerts for critical Circadian flow tasks."
             enableVibration(true)
             vibrationPattern = longArrayOf(0, 500, 300, 500, 300, 500)
             setSound(alarmSound, alarmAttributes)
@@ -57,7 +57,12 @@ object NotificationHelper {
         manager.createNotificationChannel(alarmChannel)
     }
 
-    fun showTaskReminder(context: Context, task: ScheduleTask, isSnoozed: Boolean = false) {
+    fun showTaskReminder(
+        context: Context,
+        task: ScheduleTask,
+        isSnoozed: Boolean = false,
+        predecessorTitle: String? = null
+    ) {
         createNotificationChannels(context)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             val granted = ContextCompat.checkSelfPermission(
@@ -106,11 +111,15 @@ object NotificationHelper {
         val titlePrefix = when {
             isAlarmClock -> "Alarm: "
             isSnoozed -> "Reminder: "
-            else -> "Time for: "
+            else -> "Next in Flow: "
         }
 
+        val flowSubtitle = "${task.formattedFlowSummary()} • ${task.category.displayName}"
         val detailText = buildString {
-            append("${task.formattedTimeRange()} • ${task.category.displayName}")
+            append(flowSubtitle)
+            if (!predecessorTitle.isNullOrBlank()) {
+                append("\nAfter: $predecessorTitle")
+            }
             if (task.notes.isNotBlank()) {
                 append("\n")
                 append(task.notes)
@@ -123,14 +132,14 @@ object NotificationHelper {
         )
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle("$titlePrefix${task.title}")
-            .setContentText("${task.formattedTimeRange()} • ${task.category.displayName}")
+            .setContentText(flowSubtitle)
             .setStyle(NotificationCompat.BigTextStyle().bigText(detailText))
             .setPriority(if (isAlarmClock) NotificationCompat.PRIORITY_MAX else NotificationCompat.PRIORITY_HIGH)
             .setCategory(if (isAlarmClock) NotificationCompat.CATEGORY_ALARM else NotificationCompat.CATEGORY_REMINDER)
             .setAutoCancel(!isAlarmClock)
             .setOngoing(isAlarmClock)
             .setContentIntent(openPendingIntent)
-            .addAction(0, "Mark Done", donePendingIntent)
+            .addAction(0, "Done → Next", donePendingIntent)
             .addAction(0, "Snooze 5m", snoozePendingIntent)
 
         if (isAlarmClock) {
@@ -138,7 +147,7 @@ object NotificationHelper {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
                 putExtra(AlarmClockActivity.EXTRA_TASK_ID, task.id)
                 putExtra(AlarmClockActivity.EXTRA_TASK_TITLE, task.title)
-                putExtra(AlarmClockActivity.EXTRA_TASK_TIME, task.formattedTimeRange())
+                putExtra(AlarmClockActivity.EXTRA_TASK_TIME, flowSubtitle)
                 putExtra(AlarmClockActivity.EXTRA_TASK_CATEGORY, task.category.name)
             }
             val fullScreenPending = PendingIntent.getActivity(

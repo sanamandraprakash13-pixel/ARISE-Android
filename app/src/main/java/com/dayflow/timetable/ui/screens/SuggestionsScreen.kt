@@ -326,7 +326,7 @@ private fun SuggestionCard(
                         )
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
-                            text = "Suggested free slot: ${suggestion.formattedSuggestedSlot()}",
+                            text = "Fits in flow: ${suggestion.formattedCircadianSlot()}",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

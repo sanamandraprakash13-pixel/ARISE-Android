@@ -44,10 +44,11 @@ private class TimetableWidgetFactory(
         if (position !in tasks.indices) return views
 
         val task = tasks[position]
-        views.setTextViewText(R.id.widget_item_title, task.title)
+        val step = position + 1
+        views.setTextViewText(R.id.widget_item_title, "#$step ${task.title}")
         views.setTextViewText(
             R.id.widget_item_time,
-            "${task.formattedTimeRange()} • ${task.category.displayName}"
+            "${task.circadianPhase.displayName} • ${task.formattedDuration()} • ${task.category.displayName}"
         )
 
         if (task.isCompleted) {

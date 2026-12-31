@@ -1,6 +1,7 @@
 package com.dayflow.timetable.domain
 
 import com.dayflow.timetable.data.model.ActivityLog
+import com.dayflow.timetable.data.model.CircadianPhase
 import com.dayflow.timetable.data.model.ScheduleTask
 import com.dayflow.timetable.data.model.TaskCategory
 
@@ -9,13 +10,13 @@ data class ActivitySuggestion(
     val title: String,
     val description: String,
     val category: TaskCategory,
+    val recommendedPhase: CircadianPhase,
     val durationMinutes: Int,
-    val suggestedStartMinutes: Int,
-    val suggestedEndMinutes: Int,
+    val suggestedAfterTaskId: Long?,
+    val suggestedAfterLabel: String,
     val reason: String
 ) {
-    fun formattedSuggestedSlot(): String =
-        "${ScheduleTask.formatMinutes(suggestedStartMinutes)} – ${ScheduleTask.formatMinutes(suggestedEndMinutes)}"
+    fun formattedCircadianSlot(): String = "${recommendedPhase.displayName} • $suggestedAfterLabel"
 }
 
 object SuggestionEngine {
@@ -25,12 +26,13 @@ object SuggestionEngine {
         val title: String,
         val description: String,
         val category: TaskCategory,
+        val idealPhase: CircadianPhase,
         val durationMinutes: Int,
         val keywords: List<String>,
         val benefitTag: String
     )
 
-    // 4 curated activities per life aspect (28 total) so even single-category filtering yields 3 fresh ideas.
+    // 4 curated activities per life aspect (28 total), each aligned with its natural Circadian phase.
     private val catalog = listOf(
         // HEALTH (4)
         CandidateActivity(
@@ -38,36 +40,40 @@ object SuggestionEngine {
             title = "20-Min Outdoor Brisk Walk",
             description = "Step outside without screens to reset posture, boost circulation, and clear mental fatigue.",
             category = TaskCategory.HEALTH,
+            idealPhase = CircadianPhase.MIDDAY_DIP,
             durationMinutes = 20,
             keywords = listOf("walk", "jog", "run", "outdoor", "steps"),
-            benefitTag = "Adds physical movement to strengthen Health"
+            benefitTag = "Re-energizes your natural midday circadian dip"
         ),
         CandidateActivity(
             id = "stretch_mobility",
             title = "15-Min Stretch & Mobility Flow",
             description = "Loosen neck, shoulders, hips, and lower back with a guided mobility reset.",
             category = TaskCategory.HEALTH,
+            idealPhase = CircadianPhase.WAKE_UP,
             durationMinutes = 15,
             keywords = listOf("stretch", "yoga", "mobility", "workout", "exercise", "gym"),
-            benefitTag = "Counters seated work and protects physical Health"
+            benefitTag = "Wakes up joints and blood flow right after rising"
         ),
         CandidateActivity(
             id = "hydration_fuel",
             title = "Hydration & Whole-Food Fuel Break",
             description = "Drink 500ml water with electrolytes and prepare a clean, protein-rich snack.",
             category = TaskCategory.HEALTH,
+            idealPhase = CircadianPhase.WAKE_UP,
             durationMinutes = 10,
             keywords = listOf("water", "hydrate", "snack", "nutrition", "electrolyte"),
-            benefitTag = "Stabilizes energy levels and metabolic Health"
+            benefitTag = "Anchors metabolic rhythm and steady energy"
         ),
         CandidateActivity(
             id = "core_posture_circuit",
             title = "15-Min Bodyweight Core & Posture Set",
             description = "Do 3 quick rounds of planks, squats, and scapular squeezes to awaken strength.",
             category = TaskCategory.HEALTH,
+            idealPhase = CircadianPhase.AFTERNOON_WAVE,
             durationMinutes = 15,
             keywords = listOf("plank", "squat", "pushup", "core", "strength"),
-            benefitTag = "Builds daily functional strength and stamina"
+            benefitTag = "Matches peak afternoon physical coordination"
         ),
 
         // KNOWLEDGE (4)
@@ -76,33 +82,37 @@ object SuggestionEngine {
             title = "Read 15 Pages of a Book",
             description = "Unplug from feeds and read a chapter of a non-fiction or classic book.",
             category = TaskCategory.KNOWLEDGE,
+            idealPhase = CircadianPhase.WIND_DOWN,
             durationMinutes = 25,
             keywords = listOf("book", "read", "chapter", "novel"),
-            benefitTag = "Compounds Knowledge with distraction-free reading"
+            benefitTag = "Calms the mind before sleep while compounding Knowledge"
         ),
         CandidateActivity(
             id = "micro_learning",
             title = "20-Min Skill Micro-Learning",
             description = "Watch a focused tutorial, study a new concept, or take concise notes on a topic.",
             category = TaskCategory.KNOWLEDGE,
+            idealPhase = CircadianPhase.MORNING_PEAK,
             durationMinutes = 20,
             keywords = listOf("learn", "study", "course", "tutorial"),
-            benefitTag = "Expands Knowledge without overloading your schedule"
+            benefitTag = "Leverages high morning neuroplasticity"
         ),
         CandidateActivity(
             id = "podcast_deep_dive",
             title = "Listen to an Educational Podcast",
             description = "Queue a high-signal science, history, or technology episode and jot down 2 key takeaways.",
             category = TaskCategory.KNOWLEDGE,
+            idealPhase = CircadianPhase.MIDDAY_DIP,
             durationMinutes = 25,
             keywords = listOf("podcast", "audio", "lecture", "talk"),
-            benefitTag = "Sparks fresh mental models and curiosity"
+            benefitTag = "Effortless learning during low-intensity midday reset"
         ),
         CandidateActivity(
             id = "feynman_notes",
             title = "15-Min Concept Summary Note",
             description = "Explain one idea you learned this week in simple plain language in a personal note.",
             category = TaskCategory.KNOWLEDGE,
+            idealPhase = CircadianPhase.AFTERNOON_WAVE,
             durationMinutes = 15,
             keywords = listOf("summary", "notes", "feynman", "write", "flashcard"),
             benefitTag = "Locks in retention through active recall"
@@ -114,36 +124,40 @@ object SuggestionEngine {
             title = "15-Min Career Leverage Review",
             description = "Identify one high-impact skill, portfolio piece, or deliverable that accelerates your career.",
             category = TaskCategory.CAREER,
+            idealPhase = CircadianPhase.MORNING_PEAK,
             durationMinutes = 15,
             keywords = listOf("career", "resume", "portfolio", "mentor", "promotion"),
-            benefitTag = "Builds long-term Career momentum beyond daily tasks"
+            benefitTag = "Uses peak cognitive clarity for strategic Career thinking"
         ),
         CandidateActivity(
             id = "deep_work_prep",
             title = "Plan Tomorrow's Top Career Priority",
-            description = "Define the single most valuable work outcome for tomorrow so you start with zero friction.",
+            description = "Define the single most valuable work outcome for tomorrow so you wake with zero friction.",
             category = TaskCategory.CAREER,
+            idealPhase = CircadianPhase.WIND_DOWN,
             durationMinutes = 15,
             keywords = listOf("priority", "roadmap", "strategy", "plan"),
-            benefitTag = "Sharpens Career focus for tomorrow morning"
+            benefitTag = "Closes work loops before evening wind-down"
         ),
         CandidateActivity(
             id = "industry_pulse",
             title = "15-Min Industry Trends Scan",
             description = "Read 2 curated articles or release notes in your field to stay ahead of the curve.",
             category = TaskCategory.CAREER,
+            idealPhase = CircadianPhase.MIDDAY_DIP,
             durationMinutes = 15,
             keywords = listOf("industry", "trend", "newsletter", "article"),
-            benefitTag = "Keeps your professional edge sharp"
+            benefitTag = "Ideal light-focus block during midday"
         ),
         CandidateActivity(
             id = "peer_outreach",
             title = "Connect With a Peer or Mentor",
             description = "Share a thoughtful update or question with a respected colleague or industry contact.",
             category = TaskCategory.CAREER,
+            idealPhase = CircadianPhase.AFTERNOON_WAVE,
             durationMinutes = 15,
             keywords = listOf("network", "linkedin", "colleague", "outreach"),
-            benefitTag = "Opens doors through genuine professional relationships"
+            benefitTag = "Great collaborative energy for the afternoon wave"
         ),
 
         // WEALTH (4)
@@ -152,36 +166,40 @@ object SuggestionEngine {
             title = "15-Min Expense & Budget Check",
             description = "Review recent spending, track savings progress, and cancel any unused subscriptions.",
             category = TaskCategory.WEALTH,
+            idealPhase = CircadianPhase.AFTERNOON_WAVE,
             durationMinutes = 15,
             keywords = listOf("budget", "expense", "spending", "subscription"),
-            benefitTag = "Strengthens Wealth habits missing from today's plan"
+            benefitTag = "Strengthens Wealth habits missing from today's flow"
         ),
         CandidateActivity(
             id = "investing_study",
             title = "20-Min Personal Finance & Investing Study",
             description = "Review your financial goals, asset allocation, or read a concise investing insight.",
             category = TaskCategory.WEALTH,
+            idealPhase = CircadianPhase.MORNING_PEAK,
             durationMinutes = 20,
             keywords = listOf("invest", "stock", "portfolio", "mutual", "sip"),
-            benefitTag = "Grows financial literacy and Wealth awareness"
+            benefitTag = "Sharp analytical focus for Wealth decisions"
         ),
         CandidateActivity(
             id = "income_brainstorm",
             title = "15-Min Value & Income Idea Sketch",
             description = "Brainstorm one way to increase earning power, automate savings, or build an asset.",
             category = TaskCategory.WEALTH,
+            idealPhase = CircadianPhase.AFTERNOON_WAVE,
             durationMinutes = 15,
             keywords = listOf("income", "side", "asset", "wealth", "saving"),
-            benefitTag = "Builds proactive Wealth creation thinking"
+            benefitTag = "Sparks creative Wealth-building ideas"
         ),
         CandidateActivity(
             id = "bills_networth_sync",
             title = "10-Min Bills & Financial Goals Sync",
             description = "Check upcoming bills, emergency fund target, and automatic transfer dates.",
             category = TaskCategory.WEALTH,
+            idealPhase = CircadianPhase.MIDDAY_DIP,
             durationMinutes = 10,
             keywords = listOf("bill", "bank", "tax", "net worth", "finance"),
-            benefitTag = "Eliminates financial friction and surprises"
+            benefitTag = "Quick admin win during midday reset"
         ),
 
         // RELATIONSHIP (4)
@@ -190,24 +208,27 @@ object SuggestionEngine {
             title = "Call or Voice-Note a Loved One",
             description = "Reach out to family or a close friend with a thoughtful message or 10-minute catch-up call.",
             category = TaskCategory.RELATIONSHIP,
+            idealPhase = CircadianPhase.WIND_DOWN,
             durationMinutes = 15,
             keywords = listOf("friend", "family", "call", "mom", "dad", "partner", "catch up"),
-            benefitTag = "Nurtures meaningful Relationships alongside your goals"
+            benefitTag = "Nurtures warm Relationships as the day slows down"
         ),
         CandidateActivity(
             id = "gratitude_message",
             title = "Send an Appreciation Message",
             description = "Thank a colleague, mentor, or friend for something specific they helped you with recently.",
             category = TaskCategory.RELATIONSHIP,
+            idealPhase = CircadianPhase.MIDDAY_DIP,
             durationMinutes = 10,
             keywords = listOf("thank", "appreciate", "message", "text"),
-            benefitTag = "Deepens trust and warmth in your Relationships"
+            benefitTag = "Lifts mood and deepens trust mid-day"
         ),
         CandidateActivity(
             id = "plan_quality_time",
             title = "Plan a Shared Meal or Outing",
-            description = "Pick a date this week to share coffee, dinner, or a walk with someone you value.",
+            description = "Pick a day this week to share coffee, dinner, or a walk with someone you value.",
             category = TaskCategory.RELATIONSHIP,
+            idealPhase = CircadianPhase.AFTERNOON_WAVE,
             durationMinutes = 15,
             keywords = listOf("dinner", "date", "outing", "hangout", "social"),
             benefitTag = "Turns good intentions into memorable shared moments"
@@ -217,9 +238,10 @@ object SuggestionEngine {
             title = "15-Min Screen-Free Presence Check-In",
             description = "Put your phone in another room and have an unhurried conversation with someone close.",
             category = TaskCategory.RELATIONSHIP,
+            idealPhase = CircadianPhase.WIND_DOWN,
             durationMinutes = 15,
             keywords = listOf("listen", "conversation", "talk", "presence"),
-            benefitTag = "Elevates connection through undivided attention"
+            benefitTag = "Screen-free connection that also protects melatonin"
         ),
 
         // SPIRITUALITY (4)
@@ -228,36 +250,40 @@ object SuggestionEngine {
             title = "10-Min Mindful Breathing & Stillness",
             description = "Sit quietly with 4-4-4-4 breathing or meditation to center your mind and inner calm.",
             category = TaskCategory.SPIRITUALITY,
+            idealPhase = CircadianPhase.WAKE_UP,
             durationMinutes = 10,
             keywords = listOf("meditat", "breath", "pray", "mindful", "stillness"),
-            benefitTag = "Brings grounding Spirituality into a busy day"
+            benefitTag = "Grounds your nervous system right after waking"
         ),
         CandidateActivity(
             id = "gratitude_journal",
             title = "Evening Gratitude & Reflection Journal",
             description = "Write down 3 things you are grateful for today and 1 intention for tomorrow.",
             category = TaskCategory.SPIRITUALITY,
+            idealPhase = CircadianPhase.WIND_DOWN,
             durationMinutes = 15,
             keywords = listOf("journal", "gratitude", "reflect", "diary"),
-            benefitTag = "Closes the day with clarity and Spiritual alignment"
+            benefitTag = "Transitions your mind peacefully toward sleep"
         ),
         CandidateActivity(
             id = "nature_silence",
             title = "15-Min Silent Sky / Nature Observation",
             description = "Step onto a balcony or outdoors and watch the sky, trees, or sunset in quiet awareness.",
             category = TaskCategory.SPIRITUALITY,
+            idealPhase = CircadianPhase.AFTERNOON_WAVE,
             durationMinutes = 15,
             keywords = listOf("nature", "sunset", "sunrise", "silence", "spiritual"),
-            benefitTag = "Restores perspective and peaceful presence"
+            benefitTag = "Evening sunlight cues melatonin onset naturally"
         ),
         CandidateActivity(
             id = "values_alignment",
             title = "10-Min Core Values & Purpose Check",
             description = "Reflect on whether today's actions aligned with the person you are becoming.",
             category = TaskCategory.SPIRITUALITY,
+            idealPhase = CircadianPhase.WIND_DOWN,
             durationMinutes = 10,
             keywords = listOf("purpose", "values", "intention", "affirmation"),
-            benefitTag = "Keeps daily hustle anchored to deeper meaning"
+            benefitTag = "Keeps daily flow anchored to deeper meaning"
         ),
 
         // LIFESTYLE (4)
@@ -266,49 +292,50 @@ object SuggestionEngine {
             title = "15-Min Workspace & Home Reset",
             description = "Tidy your desk, clear digital clutter, and refresh your living environment.",
             category = TaskCategory.LIFESTYLE,
+            idealPhase = CircadianPhase.AFTERNOON_WAVE,
             durationMinutes = 15,
             keywords = listOf("clean", "tidy", "declutter", "organize", "home"),
-            benefitTag = "Elevates your daily Lifestyle and mental calm"
+            benefitTag = "Clears visual friction before evening relaxation"
         ),
         CandidateActivity(
             id = "creative_hobby",
             title = "20-Min Hobby or Creative Unwind",
             description = "Enjoy music, sketching, cooking something fresh, or a screen-free personal hobby.",
             category = TaskCategory.LIFESTYLE,
+            idealPhase = CircadianPhase.AFTERNOON_WAVE,
             durationMinutes = 20,
             keywords = listOf("hobby", "music", "cook", "sketch", "creative"),
-            benefitTag = "Adds joy and balance to your Lifestyle"
+            benefitTag = "Taps into afternoon creative flow"
         ),
         CandidateActivity(
             id = "digital_sunset",
             title = "20-Min Digital Detox & Tea Break",
-            description = "Put devices on airplane mode, brew tea or coffee, and give your eyes a real break.",
+            description = "Put devices on airplane mode, brew herbal tea, and give your eyes a real break.",
             category = TaskCategory.LIFESTYLE,
+            idealPhase = CircadianPhase.WIND_DOWN,
             durationMinutes = 20,
             keywords = listOf("detox", "tea", "coffee", "screen-free", "unwind"),
-            benefitTag = "Refreshes focus and reduces sensory overload"
+            benefitTag = "Reduces blue light so you fall asleep faster"
         ),
         CandidateActivity(
             id = "tomorrow_prep_lifestyle",
-            title = "15-Min Tomorrow's Outfit & Bag Prep",
+            title = "15-Min Tomorrow's Outfit & Space Prep",
             description = "Lay out clothes, pack essentials, and prep your morning space for an effortless sunrise.",
             category = TaskCategory.LIFESTYLE,
+            idealPhase = CircadianPhase.WIND_DOWN,
             durationMinutes = 15,
             keywords = listOf("outfit", "pack", "prep", "lifestyle", "wardrobe"),
-            benefitTag = "Creates a smooth, unhurried morning routine"
+            benefitTag = "Sets up a frictionless Wake & Rise chain tomorrow"
         )
     )
 
     /**
      * Suggests up to [count] (default 3) activities that are NOT in [scheduledTasks] and NOT already
-     * logged in [activityLogs].
-     * If [selectedCategories] is non-empty, only suggests activities from those categories;
-     * if empty, considers all 7 life aspects and prioritizes missing/underrepresented aspects.
+     * logged in [activityLogs], placing each into its natural Circadian phase and predecessor link.
      */
     fun suggestActivities(
         scheduledTasks: List<ScheduleTask>,
         activityLogs: List<ActivityLog>,
-        nowMinutes: Int,
         refreshSeed: Int = 0,
         selectedCategories: Set<TaskCategory> = emptySet(),
         count: Int = 3
@@ -377,10 +404,9 @@ object SuggestionEngine {
             }
         }
 
-        val freeSlots = findFreeSlots(scheduledTasks, nowMinutes)
-
-        return selected.mapIndexed { index, candidate ->
-            val slot = allocateSlot(freeSlots, index, candidate.durationMinutes, nowMinutes)
+        return selected.map { candidate ->
+            val predecessor = findBestPredecessor(scheduledTasks, candidate.idealPhase)
+            val afterLabel = if (predecessor == null) "After: Wake Up" else "After: ${predecessor.title}"
             val categoryMissing = (scheduledCategoryCounts[candidate.category] ?: 0) == 0
             val reason = when {
                 selectedCategories.isNotEmpty() ->
@@ -388,70 +414,30 @@ object SuggestionEngine {
                 categoryMissing ->
                     "Missing ${candidate.category.displayName} today • ${candidate.benefitTag}"
                 else ->
-                    "Fits an open gap • ${candidate.benefitTag}"
+                    "${candidate.idealPhase.displayName} • ${candidate.benefitTag}"
             }
             ActivitySuggestion(
                 id = candidate.id,
                 title = candidate.title,
                 description = candidate.description,
                 category = candidate.category,
+                recommendedPhase = candidate.idealPhase,
                 durationMinutes = candidate.durationMinutes,
-                suggestedStartMinutes = slot.first,
-                suggestedEndMinutes = slot.second,
+                suggestedAfterTaskId = predecessor?.id,
+                suggestedAfterLabel = afterLabel,
                 reason = reason
             )
         }
     }
 
-    internal fun findFreeSlots(
+    private fun findBestPredecessor(
         scheduledTasks: List<ScheduleTask>,
-        nowMinutes: Int
-    ): List<Pair<Int, Int>> {
-        val dayStart = maxOf(7 * 60, roundUpTo15(nowMinutes + 10))
-        val dayEnd = 22 * 60
-        if (dayStart >= dayEnd) {
-            return listOf(21 * 60 to 21 * 60 + 30)
-        }
-
-        val busy = scheduledTasks
-            .map { it.startMinutes.coerceIn(0, 1440) to it.endMinutes.coerceIn(0, 1440) }
-            .filter { it.second > dayStart && it.first < dayEnd }
-            .sortedBy { it.first }
-
-        val gaps = mutableListOf<Pair<Int, Int>>()
-        var cursor = dayStart
-        for ((start, end) in busy) {
-            if (start - cursor >= 15) {
-                gaps.add(cursor to start)
-            }
-            cursor = maxOf(cursor, end)
-        }
-        if (dayEnd - cursor >= 15) {
-            gaps.add(cursor to dayEnd)
-        }
-        return gaps
-    }
-
-    private fun allocateSlot(
-        freeSlots: List<Pair<Int, Int>>,
-        index: Int,
-        durationMinutes: Int,
-        nowMinutes: Int
-    ): Pair<Int, Int> {
-        val fitting = freeSlots.filter { (start, end) -> end - start >= durationMinutes }
-        if (fitting.isNotEmpty()) {
-            val chosen = fitting[index % fitting.size]
-            val offset = if (fitting.size <= index) (index - fitting.size + 1) * 30 else 0
-            val start = (chosen.first + offset).coerceAtMost(chosen.second - durationMinutes)
-            val safeStart = start.coerceAtLeast(chosen.first)
-            return safeStart to (safeStart + durationMinutes).coerceAtMost(23 * 60 + 55)
-        }
-        val fallbackStart = (roundUpTo15(nowMinutes + 15) + index * 30).coerceAtMost(23 * 60)
-        return fallbackStart to (fallbackStart + durationMinutes).coerceAtMost(23 * 60 + 55)
-    }
-
-    private fun roundUpTo15(minutes: Int): Int {
-        val rem = minutes % 15
-        return if (rem == 0) minutes else minutes + (15 - rem)
+        targetPhase: CircadianPhase
+    ): ScheduleTask? {
+        if (scheduledTasks.isEmpty()) return null
+        val ordered = scheduledTasks.sortedBy { it.orderIndex }
+        // Place after the last task in the same or earlier circadian phase
+        val matching = ordered.lastOrNull { it.circadianPhase.ordinal <= targetPhase.ordinal }
+        return matching
     }
 }

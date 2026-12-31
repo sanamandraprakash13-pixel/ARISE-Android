@@ -21,10 +21,8 @@ class BootCompletedReceiver : BroadcastReceiver() {
         CoroutineScope(Dispatchers.IO).launch {
             try {
                 val dao = AppDatabase.getInstance(context).scheduleTaskDao()
-                val upcoming = dao.getUpcomingTasksWithReminders(LocalDate.now().toString())
-                upcoming.forEach { task ->
-                    TaskAlarmScheduler.scheduleTask(context, task)
-                }
+                val todayTasks = dao.getTasksForDate(LocalDate.now().toString())
+                TaskAlarmScheduler.syncChainAlarms(context, todayTasks)
             } finally {
                 pendingResult.finish()
             }

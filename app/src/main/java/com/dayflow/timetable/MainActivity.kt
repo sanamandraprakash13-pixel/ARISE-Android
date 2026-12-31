@@ -58,12 +58,14 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dayflow.timetable.data.model.ActivityLog
+import com.dayflow.timetable.data.model.CircadianPhase
 import com.dayflow.timetable.data.model.ReminderType
 import com.dayflow.timetable.data.model.ScheduleTask
 import com.dayflow.timetable.data.model.TaskCategory
 import com.dayflow.timetable.data.model.TemplateTask
 import com.dayflow.timetable.ui.TimetableViewModel
 import com.dayflow.timetable.ui.components.ActivityLogEditorScreen
+import com.dayflow.timetable.ui.components.PredecessorOption
 import com.dayflow.timetable.ui.components.TaskEditorScreen
 import com.dayflow.timetable.ui.screens.ActivityLogScreen
 import com.dayflow.timetable.ui.screens.IdealScheduleScreen
@@ -165,7 +167,7 @@ private fun DayFlowApp(
     val dayStreakCount = uiState.streakSummary.dayStreak.currentStreak
 
     val topBarTitle = if (showIdealSchedule) {
-        "Ideal Schedule"
+        "Ideal Flow"
     } else {
         when (selectedTab) {
             0 -> "ARISE"
@@ -204,26 +206,52 @@ private fun DayFlowApp(
     }
 
     if (showTaskDialog) {
+        val currentTasks = uiState.tasks
+        val editing = editingTask
+        val predecessorOptions = buildList {
+            add(PredecessorOption(id = null, label = "Wake Up", phaseLabel = "Start of chain"))
+            currentTasks
+                .filter { it.id != editing?.id }
+                .forEachIndexed { idx, t ->
+                    add(
+                        PredecessorOption(
+                            id = t.id,
+                            label = "#${idx + 1} ${t.title}",
+                            phaseLabel = t.circadianPhase.displayName
+                        )
+                    )
+                }
+        }
+        val initialAfterId = if (editing != null) {
+            val idx = currentTasks.indexOfFirst { it.id == editing.id }
+            if (idx > 0) currentTasks[idx - 1].id else null
+        } else {
+            currentTasks.lastOrNull()?.id
+        }
+
         TaskEditorScreen(
-            screenTitle = if (editingTask == null) "New Scheduled Task" else "Edit Scheduled Task",
-            confirmLabel = if (editingTask == null) "Add Task" else "Save Changes",
-            initialTitle = editingTask?.title ?: "",
-            initialNotes = editingTask?.notes ?: "",
-            initialStartMinutes = editingTask?.startMinutes,
-            initialEndMinutes = editingTask?.endMinutes,
-            initialCategory = editingTask?.category ?: TaskCategory.CAREER,
-            initialReminderType = editingTask?.reminderType ?: ReminderType.NOTIFICATION,
+            screenTitle = if (editing == null) "New Circadian Step" else "Edit Circadian Step",
+            confirmLabel = if (editing == null) "Add to Flow" else "Save Changes",
+            predecessorOptions = predecessorOptions,
+            initialTitle = editing?.title ?: "",
+            initialNotes = editing?.notes ?: "",
+            initialCircadianPhase = editing?.circadianPhase ?: CircadianPhase.MORNING_PEAK,
+            initialDurationMinutes = editing?.durationMinutes ?: 30,
+            initialAfterTaskId = initialAfterId,
+            initialCategory = editing?.category ?: TaskCategory.CAREER,
+            initialReminderType = editing?.reminderType ?: ReminderType.NOTIFICATION,
             onDismiss = { showTaskDialog = false },
-            onSave = { title, notes, startMin, endMin, category, reminderType ->
+            onSave = { title, notes, phase, duration, afterId, category, reminderType ->
                 viewModel.saveTask(
-                    existingId = editingTask?.id ?: 0L,
+                    existingId = editing?.id ?: 0L,
                     title = title,
                     notes = notes,
-                    startMinutes = startMin,
-                    endMinutes = endMin,
+                    circadianPhase = phase,
+                    durationMinutes = duration,
+                    afterTaskId = afterId,
                     category = category,
                     reminderType = reminderType,
-                    isCompleted = editingTask?.isCompleted ?: false
+                    isCompleted = editing?.isCompleted ?: false
                 )
                 showTaskDialog = false
             }
@@ -232,23 +260,49 @@ private fun DayFlowApp(
     }
 
     if (showTemplateDialog) {
+        val currentTemplates = uiState.templateTasks
+        val editing = editingTemplateTask
+        val predecessorOptions = buildList {
+            add(PredecessorOption(id = null, label = "Wake Up", phaseLabel = "Start of chain"))
+            currentTemplates
+                .filter { it.id != editing?.id }
+                .forEachIndexed { idx, t ->
+                    add(
+                        PredecessorOption(
+                            id = t.id,
+                            label = "#${idx + 1} ${t.title}",
+                            phaseLabel = t.circadianPhase.displayName
+                        )
+                    )
+                }
+        }
+        val initialAfterId = if (editing != null) {
+            val idx = currentTemplates.indexOfFirst { it.id == editing.id }
+            if (idx > 0) currentTemplates[idx - 1].id else null
+        } else {
+            currentTemplates.lastOrNull()?.id
+        }
+
         TaskEditorScreen(
-            screenTitle = if (editingTemplateTask == null) "New Ideal Block" else "Edit Ideal Block",
-            confirmLabel = if (editingTemplateTask == null) "Add to Ideal Schedule" else "Save Block",
-            initialTitle = editingTemplateTask?.title ?: "",
-            initialNotes = editingTemplateTask?.notes ?: "",
-            initialStartMinutes = editingTemplateTask?.startMinutes,
-            initialEndMinutes = editingTemplateTask?.endMinutes,
-            initialCategory = editingTemplateTask?.category ?: TaskCategory.HEALTH,
-            initialReminderType = editingTemplateTask?.reminderType ?: ReminderType.NOTIFICATION,
+            screenTitle = if (editing == null) "New Ideal Step" else "Edit Ideal Step",
+            confirmLabel = if (editing == null) "Add to Ideal Flow" else "Save Step",
+            predecessorOptions = predecessorOptions,
+            initialTitle = editing?.title ?: "",
+            initialNotes = editing?.notes ?: "",
+            initialCircadianPhase = editing?.circadianPhase ?: CircadianPhase.WAKE_UP,
+            initialDurationMinutes = editing?.durationMinutes ?: 30,
+            initialAfterTaskId = initialAfterId,
+            initialCategory = editing?.category ?: TaskCategory.HEALTH,
+            initialReminderType = editing?.reminderType ?: ReminderType.NOTIFICATION,
             onDismiss = { showTemplateDialog = false },
-            onSave = { title, notes, startMin, endMin, category, reminderType ->
+            onSave = { title, notes, phase, duration, afterId, category, reminderType ->
                 viewModel.saveTemplateTask(
-                    existingId = editingTemplateTask?.id ?: 0L,
+                    existingId = editing?.id ?: 0L,
                     title = title,
                     notes = notes,
-                    startMinutes = startMin,
-                    endMinutes = endMin,
+                    circadianPhase = phase,
+                    durationMinutes = duration,
+                    afterTaskId = afterId,
                     category = category,
                     reminderType = reminderType
                 )
@@ -287,7 +341,6 @@ private fun DayFlowApp(
                             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                         }
                     } else {
-                        // Live Day Streak Counter Pill on Home Bar
                         Surface(
                             shape = RoundedCornerShape(14.dp),
                             color = Color(0xFFFFF7ED),
@@ -332,7 +385,7 @@ private fun DayFlowApp(
                         ) {
                             Icon(
                                 Icons.Default.EventRepeat,
-                                contentDescription = "Ideal Schedule Template",
+                                contentDescription = "Ideal Flow Template",
                                 modifier = Modifier.size(16.dp)
                             )
                             Spacer(modifier = Modifier.width(5.dp))
@@ -351,7 +404,7 @@ private fun DayFlowApp(
                         showTemplateDialog = true
                     }
                 ) {
-                    Icon(Icons.Default.Add, contentDescription = "Add ideal template block")
+                    Icon(Icons.Default.Add, contentDescription = "Add ideal flow step")
                 }
 
                 selectedTab == 0 -> FloatingActionButton(
@@ -360,7 +413,7 @@ private fun DayFlowApp(
                         showTaskDialog = true
                     }
                 ) {
-                    Icon(Icons.Default.Add, contentDescription = "Add scheduled task")
+                    Icon(Icons.Default.Add, contentDescription = "Add circadian step")
                 }
 
                 selectedTab == 1 -> FloatingActionButton(
@@ -379,8 +432,8 @@ private fun DayFlowApp(
                     NavigationBarItem(
                         selected = selectedTab == 0,
                         onClick = { selectedTab = 0 },
-                        icon = { Icon(Icons.Default.CalendarToday, contentDescription = "Schedule") },
-                        label = { Text("Schedule") }
+                        icon = { Icon(Icons.Default.CalendarToday, contentDescription = "Flow") },
+                        label = { Text("Flow") }
                     )
                     NavigationBarItem(
                         selected = selectedTab == 1,
@@ -431,15 +484,16 @@ private fun DayFlowApp(
                     },
                     onDeleteTemplateTask = { template ->
                         viewModel.deleteTemplateTask(template)
-                        scope.launch { snackbarHostState.showSnackbar("Removed \"${template.title}\" from template") }
+                        scope.launch { snackbarHostState.showSnackbar("Removed \"${template.title}\" from ideal flow") }
                     },
+                    onMoveTemplateTask = viewModel::moveTemplateTask,
                     onApplyToSelectedDay = {
                         viewModel.applyIdealTemplateToSelectedDay { count ->
                             scope.launch {
                                 val msg = if (count > 0) {
-                                    "Applied $count ideal schedule block(s) to selected day"
+                                    "Applied $count Circadian step(s) to selected day"
                                 } else {
-                                    "All template blocks are already in this day's schedule"
+                                    "All ideal steps are already in this day's flow"
                                 }
                                 snackbarHostState.showSnackbar(msg)
                             }
@@ -450,13 +504,13 @@ private fun DayFlowApp(
                     onCopyFromSelectedDay = {
                         viewModel.saveSelectedDayAsIdealTemplate { count ->
                             scope.launch {
-                                snackbarHostState.showSnackbar("Saved $count task(s) as your Ideal Schedule")
+                                snackbarHostState.showSnackbar("Saved $count step(s) as your Ideal Flow")
                             }
                         }
                     },
                     onLoadSampleTemplate = {
                         viewModel.loadSampleIdealTemplate()
-                        scope.launch { snackbarHostState.showSnackbar("Loaded 7-aspect starter Ideal Schedule") }
+                        scope.launch { snackbarHostState.showSnackbar("Loaded 7-aspect starter Circadian Flow") }
                     }
                 )
             } else {
@@ -475,11 +529,12 @@ private fun DayFlowApp(
                             viewModel.deleteTask(task)
                             scope.launch { snackbarHostState.showSnackbar("Deleted \"${task.title}\"") }
                         },
-                        onPreviewReminder = { task ->
-                            viewModel.previewReminder(task)
+                        onMoveTask = viewModel::moveTaskInChain,
+                        onPreviewReminder = { task, predecessorLabel ->
+                            viewModel.previewReminder(task, predecessorLabel)
                             if (task.reminderType == ReminderType.NOTIFICATION) {
                                 scope.launch {
-                                    snackbarHostState.showSnackbar("Sent notification preview for \"${task.title}\"")
+                                    snackbarHostState.showSnackbar("Sent flow alert preview for \"${task.title}\"")
                                 }
                             }
                         },
@@ -489,12 +544,12 @@ private fun DayFlowApp(
                         },
                         onLoadSampleDay = {
                             viewModel.loadSampleDay()
-                            scope.launch { snackbarHostState.showSnackbar("Sample timetable loaded with reminders!") }
+                            scope.launch { snackbarHostState.showSnackbar("Circadian Wake → Sleep flow loaded!") }
                         },
                         onApplyIdealSchedule = {
                             viewModel.applyIdealTemplateToSelectedDay { count ->
                                 scope.launch {
-                                    snackbarHostState.showSnackbar("Applied $count block(s) from your Ideal Schedule")
+                                    snackbarHostState.showSnackbar("Applied $count step(s) from your Ideal Flow")
                                 }
                             }
                         },
@@ -512,7 +567,7 @@ private fun DayFlowApp(
                                 if (completed != null) {
                                     scope.launch {
                                         snackbarHostState.showSnackbar(
-                                            "Good morning! Logged ${completed.formattedDuration()} sleep (${completed.formattedStartTime()} – ${completed.formattedWakeTime()})"
+                                            "Good morning! Logged ${completed.formattedDuration()} sleep — Flow active!"
                                         )
                                     }
                                 }
@@ -560,7 +615,7 @@ private fun DayFlowApp(
                             viewModel.addSuggestionToSchedule(suggestion)
                             scope.launch {
                                 snackbarHostState.showSnackbar(
-                                    "Added \"${suggestion.title}\" at ${suggestion.formattedSuggestedSlot()}"
+                                    "Added \"${suggestion.title}\" (${suggestion.suggestedAfterLabel})"
                                 )
                             }
                         },

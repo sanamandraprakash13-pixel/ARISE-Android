@@ -1,6 +1,7 @@
 package com.dayflow.timetable
 
 import com.dayflow.timetable.data.model.ActivityLog
+import com.dayflow.timetable.data.model.CircadianPhase
 import com.dayflow.timetable.data.model.ScheduleTask
 import com.dayflow.timetable.data.model.TaskCategory
 import com.dayflow.timetable.domain.SuggestionEngine
@@ -27,16 +28,18 @@ class SuggestionEngineTest {
                 id = 1,
                 dateIso = "2026-12-30",
                 title = "Deep Career Focus",
-                startMinutes = 9 * 60,
-                endMinutes = 11 * 60,
+                orderIndex = 0,
+                durationMinutes = 90,
+                circadianPhaseName = CircadianPhase.MORNING_PEAK.name,
                 categoryName = TaskCategory.CAREER.name
             ),
             ScheduleTask(
                 id = 2,
                 dateIso = "2026-12-30",
                 title = "Morning Brisk Walk",
-                startMinutes = 7 * 60 + 30,
-                endMinutes = 8 * 60,
+                orderIndex = 1,
+                durationMinutes = 20,
+                circadianPhaseName = CircadianPhase.WAKE_UP.name,
                 categoryName = TaskCategory.HEALTH.name
             )
         )
@@ -54,7 +57,6 @@ class SuggestionEngineTest {
         val suggestions = SuggestionEngine.suggestActivities(
             scheduledTasks = scheduled,
             activityLogs = logs,
-            nowMinutes = 10 * 60,
             refreshSeed = 0,
             count = 3
         )
@@ -66,59 +68,44 @@ class SuggestionEngineTest {
     }
 
     @Test
-    fun suggestActivities_placesSlotsOutsideBusyBlocks() {
-        val scheduled = listOf(
-            ScheduleTask(
-                id = 1,
-                dateIso = "2026-12-30",
-                title = "Morning Block",
-                startMinutes = 9 * 60,
-                endMinutes = 12 * 60,
-                categoryName = TaskCategory.CAREER.name
-            )
+    fun suggestActivities_linksToAppropriateCircadianPredecessor() {
+        val wakeTask = ScheduleTask(
+            id = 10,
+            dateIso = "2026-12-30",
+            title = "Morning Sunlight",
+            orderIndex = 0,
+            durationMinutes = 15,
+            circadianPhaseName = CircadianPhase.WAKE_UP.name,
+            categoryName = TaskCategory.HEALTH.name
+        )
+        val peakTask = ScheduleTask(
+            id = 20,
+            dateIso = "2026-12-30",
+            title = "Deep Career Focus",
+            orderIndex = 1,
+            durationMinutes = 90,
+            circadianPhaseName = CircadianPhase.MORNING_PEAK.name,
+            categoryName = TaskCategory.CAREER.name
         )
 
-        val suggestions = SuggestionEngine.suggestActivities(
-            scheduledTasks = scheduled,
+        val wealthSuggestions = SuggestionEngine.suggestActivities(
+            scheduledTasks = listOf(wakeTask, peakTask),
             activityLogs = emptyList(),
-            nowMinutes = 9 * 60,
+            selectedCategories = setOf(TaskCategory.WEALTH),
             count = 3
         )
 
-        assertEquals(3, suggestions.size)
-        suggestions.forEach { s ->
-            assertTrue(
-                "Expected suggested start (${s.suggestedStartMinutes}) >= 12:00",
-                s.suggestedStartMinutes >= 12 * 60
-            )
-            assertTrue(s.suggestedEndMinutes > s.suggestedStartMinutes)
-        }
-    }
-
-    @Test
-    fun formatMinutes_formats12HourTimeCorrectly() {
-        assertEquals("12:00 AM", ScheduleTask.formatMinutes(0))
-        assertEquals("9:05 AM", ScheduleTask.formatMinutes(9 * 60 + 5))
-        assertEquals("12:30 PM", ScheduleTask.formatMinutes(12 * 60 + 30))
-        assertEquals("5:45 PM", ScheduleTask.formatMinutes(17 * 60 + 45))
+        assertEquals(3, wealthSuggestions.size)
+        assertTrue(wealthSuggestions.all { it.category == TaskCategory.WEALTH })
+        // Midday/Afternoon wealth tasks should chain after Deep Career Focus (id = 20)
+        assertTrue(wealthSuggestions.all { it.suggestedAfterTaskId == 20L })
     }
 
     @Test
     fun suggestActivities_filtersBySelectedCategories() {
-        val wealthOnly = SuggestionEngine.suggestActivities(
-            scheduledTasks = emptyList(),
-            activityLogs = emptyList(),
-            nowMinutes = 10 * 60,
-            selectedCategories = setOf(TaskCategory.WEALTH),
-            count = 3
-        )
-        assertEquals(3, wealthOnly.size)
-        assertTrue(wealthOnly.all { it.category == TaskCategory.WEALTH })
-
         val healthAndSpirituality = SuggestionEngine.suggestActivities(
             scheduledTasks = emptyList(),
             activityLogs = emptyList(),
-            nowMinutes = 10 * 60,
             selectedCategories = setOf(TaskCategory.HEALTH, TaskCategory.SPIRITUALITY),
             count = 3
         )
@@ -128,5 +115,13 @@ class SuggestionEngineTest {
                 it.category == TaskCategory.HEALTH || it.category == TaskCategory.SPIRITUALITY
             }
         )
+        assertTrue(healthAndSpirituality.all { it.suggestedAfterTaskId == null && it.suggestedAfterLabel == "After: Wake Up" })
+    }
+
+    @Test
+    fun formatDuration_formatsMinutesAndHoursCleanly() {
+        assertEquals("15m", ScheduleTask.formatDuration(15))
+        assertEquals("1h", ScheduleTask.formatDuration(60))
+        assertEquals("1h 30m", ScheduleTask.formatDuration(90))
     }
 }

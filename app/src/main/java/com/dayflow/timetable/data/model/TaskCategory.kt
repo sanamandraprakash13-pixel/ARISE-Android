@@ -27,6 +27,31 @@ enum class TaskCategory(
     }
 }
 
+/**
+ * 5 biological Circadian Rhythm phases flowing sequentially from Wake Up to Sleep.
+ */
+enum class CircadianPhase(
+    val displayName: String,
+    val shortName: String,
+    val windowHint: String,
+    val colorHex: Long
+) {
+    WAKE_UP("Wake & Rise", "Wake", "0–2h after wake", 0xFFF59E0B),
+    MORNING_PEAK("Peak Focus", "Peak", "2–6h after wake", 0xFF3B82F6),
+    MIDDAY_DIP("Midday Reset", "Midday", "6–9h after wake", 0xFF10B981),
+    AFTERNOON_WAVE("Second Wind", "Wave", "9–13h after wake", 0xFFEC4899),
+    WIND_DOWN("Wind Down", "Wind Down", "Before sleep", 0xFF6366F1);
+
+    val color: Color
+        get() = Color(colorHex)
+
+    companion object {
+        fun fromName(name: String): CircadianPhase {
+            return entries.firstOrNull { it.name.equals(name, ignoreCase = true) } ?: MORNING_PEAK
+        }
+    }
+}
+
 enum class ReminderType(val displayName: String) {
     NONE("Off"),
     NOTIFICATION("Notification"),

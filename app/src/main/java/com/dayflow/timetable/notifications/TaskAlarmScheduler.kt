@@ -8,26 +8,41 @@ import android.os.Build
 import com.dayflow.timetable.MainActivity
 import com.dayflow.timetable.data.model.ReminderType
 import com.dayflow.timetable.data.model.ScheduleTask
-import java.time.LocalDate
-import java.time.LocalTime
-import java.time.ZoneId
-import java.time.ZonedDateTime
 
+/**
+ * Chain-driven Circadian scheduler: instead of rigid wall-clock times, each task's reminder
+ * is scheduled relative to when its predecessor finishes or after the active task's duration.
+ */
 object TaskAlarmScheduler {
 
     const val EXTRA_TASK_ID = "extra_task_id"
     const val EXTRA_IS_SNOOZED = "extra_is_snoozed"
+    const val EXTRA_PREDECESSOR_TITLE = "extra_predecessor_title"
 
-    fun scheduleTask(context: Context, task: ScheduleTask) {
-        if (task.reminderType == ReminderType.NONE || task.isCompleted) {
-            cancelTask(context, task.id)
+    /**
+     * Schedules [successorTask] to trigger after [delayMinutes] (typically the active task's
+     * durationMinutes), so ARISE alerts you when it's time to transition to the next task in flow.
+     */
+    fun scheduleSuccessorAfterDelay(
+        context: Context,
+        successorTask: ScheduleTask,
+        delayMinutes: Int,
+        predecessorTitle: String? = null
+    ) {
+        if (successorTask.reminderType == ReminderType.NONE || successorTask.isCompleted) {
+            cancelTask(context, successorTask.id)
             return
         }
-        val triggerMillis = computeTriggerTimeMillis(task) ?: return
-        if (triggerMillis <= System.currentTimeMillis()) {
-            return
-        }
-        scheduleByType(context, task.id, triggerMillis, task.reminderType, isSnoozed = false)
+        val safeDelay = delayMinutes.coerceAtLeast(1).toLong()
+        val triggerMillis = System.currentTimeMillis() + safeDelay * 60_000L
+        scheduleByType(
+            context = context,
+            taskId = successorTask.id,
+            triggerMillis = triggerMillis,
+            reminderType = successorTask.reminderType,
+            isSnoozed = false,
+            predecessorTitle = predecessorTitle
+        )
     }
 
     fun scheduleSnooze(
@@ -37,24 +52,45 @@ object TaskAlarmScheduler {
         delayMinutes: Long = 5L
     ) {
         val triggerMillis = System.currentTimeMillis() + delayMinutes * 60_000L
-        scheduleByType(context, taskId, triggerMillis, reminderType, isSnoozed = true)
+        scheduleByType(
+            context = context,
+            taskId = taskId,
+            triggerMillis = triggerMillis,
+            reminderType = reminderType,
+            isSnoozed = true,
+            predecessorTitle = null
+        )
     }
 
     fun cancelTask(context: Context, taskId: Long) {
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-        val pendingIntent = buildPendingIntent(context, taskId, isSnoozed = false)
+        val pendingIntent = buildPendingIntent(context, taskId, isSnoozed = false, predecessorTitle = null)
         alarmManager.cancel(pendingIntent)
         pendingIntent.cancel()
     }
 
-    fun computeTriggerTimeMillis(task: ScheduleTask): Long? {
-        return try {
-            val date = LocalDate.parse(task.dateIso)
-            val clampedMinutes = task.startMinutes.coerceIn(0, 23 * 60 + 59)
-            val time = LocalTime.of(clampedMinutes / 60, clampedMinutes % 60)
-            ZonedDateTime.of(date, time, ZoneId.systemDefault()).toInstant().toEpochMilli()
-        } catch (_: Exception) {
-            null
+    /**
+     * Syncs the active circadian chain for a day: schedules the next successor after the
+     * currently active task's duration, and cancels stale alarms for other tasks.
+     */
+    fun syncChainAlarms(context: Context, orderedTasks: List<ScheduleTask>) {
+        val incomplete = orderedTasks.filter { !it.isCompleted }
+        val active = incomplete.firstOrNull()
+        val successor = incomplete.getOrNull(1)
+
+        orderedTasks.forEach { task ->
+            if (task.id != successor?.id) {
+                cancelTask(context, task.id)
+            }
+        }
+
+        if (active != null && successor != null && successor.reminderType != ReminderType.NONE) {
+            scheduleSuccessorAfterDelay(
+                context = context,
+                successorTask = successor,
+                delayMinutes = active.durationMinutes,
+                predecessorTitle = active.title
+            )
         }
     }
 
@@ -63,10 +99,11 @@ object TaskAlarmScheduler {
         taskId: Long,
         triggerMillis: Long,
         reminderType: ReminderType,
-        isSnoozed: Boolean
+        isSnoozed: Boolean,
+        predecessorTitle: String?
     ) {
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-        val pendingIntent = buildPendingIntent(context, taskId, isSnoozed)
+        val pendingIntent = buildPendingIntent(context, taskId, isSnoozed, predecessorTitle)
 
         val canUseExact = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             alarmManager.canScheduleExactAlarms()
@@ -103,11 +140,15 @@ object TaskAlarmScheduler {
     private fun buildPendingIntent(
         context: Context,
         taskId: Long,
-        isSnoozed: Boolean
+        isSnoozed: Boolean,
+        predecessorTitle: String?
     ): PendingIntent {
         val intent = Intent(context, TaskAlarmReceiver::class.java).apply {
             putExtra(EXTRA_TASK_ID, taskId)
             putExtra(EXTRA_IS_SNOOZED, isSnoozed)
+            if (predecessorTitle != null) {
+                putExtra(EXTRA_PREDECESSOR_TITLE, predecessorTitle)
+            }
         }
         return PendingIntent.getBroadcast(
             context,

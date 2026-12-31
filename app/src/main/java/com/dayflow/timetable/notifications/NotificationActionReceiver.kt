@@ -22,9 +22,25 @@ class NotificationActionReceiver : BroadcastReceiver() {
                 CoroutineScope(Dispatchers.IO).launch {
                     try {
                         val dao = AppDatabase.getInstance(context).scheduleTaskDao()
+                        val completedTask = dao.getTaskById(taskId)
                         dao.updateCompletion(taskId, completed = true, completedAtMillis = System.currentTimeMillis())
                         TaskAlarmScheduler.cancelTask(context, taskId)
                         NotificationHelper.cancelNotification(context, taskId)
+
+                        if (completedTask != null) {
+                            val dayTasks = dao.getTasksForDate(completedTask.dateIso)
+                            val nextTask = dayTasks.firstOrNull { !it.isCompleted }
+                            if (nextTask != null && nextTask.reminderType != ReminderType.NONE) {
+                                NotificationHelper.showTaskReminder(
+                                    context = context,
+                                    task = nextTask,
+                                    isSnoozed = false,
+                                    predecessorTitle = completedTask.title
+                                )
+                            }
+                            TaskAlarmScheduler.syncChainAlarms(context, dayTasks)
+                        }
+
                         TimetableWidgetProvider.requestWidgetUpdate(context)
                     } finally {
                         pendingResult.finish()

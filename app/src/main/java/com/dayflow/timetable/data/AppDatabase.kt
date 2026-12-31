@@ -15,7 +15,7 @@ import com.dayflow.timetable.data.model.TemplateTask
 
 @Database(
     entities = [ScheduleTask::class, ActivityLog::class, TemplateTask::class, SleepSession::class],
-    version = 3,
+    version = 4,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {

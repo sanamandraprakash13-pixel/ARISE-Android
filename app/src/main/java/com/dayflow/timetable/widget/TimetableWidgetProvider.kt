@@ -26,7 +26,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.time.LocalDate
-import java.time.LocalTime
 
 class TimetableWidgetProvider : AppWidgetProvider() {
 
@@ -83,9 +82,9 @@ class TimetableWidgetProvider : AppWidgetProvider() {
                             if (nowDone) {
                                 TaskAlarmScheduler.cancelTask(context, taskId)
                                 NotificationHelper.cancelNotification(context, taskId)
-                            } else {
-                                TaskAlarmScheduler.scheduleTask(context, task.copy(isCompleted = false))
                             }
+                            val dayTasks = dao.getTasksForDate(task.dateIso)
+                            TaskAlarmScheduler.syncChainAlarms(context, dayTasks)
                         }
                         refreshAllWidgetInstances(context)
                     } finally {
@@ -98,7 +97,8 @@ class TimetableWidgetProvider : AppWidgetProvider() {
                 val pendingResult = goAsync()
                 CoroutineScope(Dispatchers.IO).launch {
                     try {
-                        val sleepDao = AppDatabase.getInstance(context).sleepSessionDao()
+                        val db = AppDatabase.getInstance(context)
+                        val sleepDao = db.sleepSessionDao()
                         val active = sleepDao.getActiveSession()
                         val nowMillis = System.currentTimeMillis()
                         if (active == null) {
@@ -114,6 +114,8 @@ class TimetableWidgetProvider : AppWidgetProvider() {
                             )
                         } else {
                             sleepDao.update(active.copy(wakeEndMillis = nowMillis))
+                            val todayTasks = db.scheduleTaskDao().getTasksForDate(LocalDate.now().toString())
+                            TaskAlarmScheduler.syncChainAlarms(context, todayTasks)
                         }
                         refreshAllWidgetInstances(context)
                     } finally {
@@ -166,23 +168,19 @@ class TimetableWidgetProvider : AppWidgetProvider() {
         val completed = tasks.count { it.isCompleted }
         val pct = if (total == 0) 0 else (completed * 100) / total
 
-        val nowMinutes = LocalTime.now().let { it.hour * 60 + it.minute }
-        val currentTask = tasks.firstOrNull { !it.isCompleted && nowMinutes in it.startMinutes until it.endMinutes }
-        val nextTask = tasks.firstOrNull { !it.isCompleted && it.startMinutes > nowMinutes }
-            ?: tasks.firstOrNull { !it.isCompleted }
+        val activeTask = tasks.firstOrNull { !it.isCompleted }
 
         val subtitle = when {
-            total == 0 -> "No tasks planned yet"
-            completed == total -> "All $total tasks complete!"
-            currentTask != null -> "Now: ${currentTask.title}"
-            nextTask != null -> "$completed/$total • Next ${nextTask.formattedStartTime()}"
+            total == 0 -> "No Circadian flow yet"
+            completed == total -> "All $total steps complete!"
+            activeTask != null -> "Now: ${activeTask.title} (${activeTask.formattedDuration()})"
             else -> "$completed/$total done"
         }
 
         val sleepStatusText = if (activeSleep != null) {
             "Sleeping since ${activeSleep.formattedStartTime()} • ${activeSleep.formattedDuration(nowMillis)}"
         } else {
-            "Sleep • ${ScheduleTask.formatMinutes(sleepConfig.bedtimeMinutes)} – ${ScheduleTask.formatMinutes(sleepConfig.wakeMinutes)}"
+            "Wake → Sleep • Goal ${ScheduleTask.formatDuration(SleepSession.targetSleepDurationMinutes(sleepConfig.bedtimeMinutes, sleepConfig.wakeMinutes))}"
         }
 
         for (appWidgetId in appWidgetIds) {
@@ -204,7 +202,6 @@ class TimetableWidgetProvider : AppWidgetProvider() {
             views.setTextViewText(R.id.widget_progress_badge, "$pct%")
             views.setProgressBar(R.id.widget_progress_bar, 100, pct, false)
 
-            // Bind Sleep / Wake Up quick action bar
             views.setTextViewText(R.id.widget_sleep_status, sleepStatusText)
             if (activeSleep != null) {
                 views.setTextViewText(R.id.widget_sleep_button, "\u2600 Wake Up")

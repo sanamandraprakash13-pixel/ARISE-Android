@@ -16,16 +16,19 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Alarm
+import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.EventRepeat
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material.icons.filled.PlayArrow
@@ -57,6 +60,7 @@ fun IdealScheduleScreen(
     onAddTemplateTask: () -> Unit,
     onEditTemplateTask: (TemplateTask) -> Unit,
     onDeleteTemplateTask: (TemplateTask) -> Unit,
+    onMoveTemplateTask: (TemplateTask, Int) -> Unit,
     onApplyToSelectedDay: () -> Unit,
     onCopyFromSelectedDay: () -> Unit,
     onLoadSampleTemplate: () -> Unit
@@ -66,7 +70,7 @@ fun IdealScheduleScreen(
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 96.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         item {
             Card(
@@ -90,14 +94,14 @@ fun IdealScheduleScreen(
                             tint = MaterialTheme.colorScheme.primary
                         )
                         Text(
-                            text = "Ideal Schedule (All-Days Template)",
+                            text = "Ideal Circadian Flow (All Days)",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onPrimaryContainer
                         )
                     }
                     Text(
-                        text = "Design your master routine once across all 7 life aspects, then apply it to any day in one tap.",
+                        text = "Design your master Wake → Sleep predecessor chain once across all 7 life aspects, then apply it to any day.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onPrimaryContainer
                     )
@@ -153,12 +157,12 @@ fun IdealScheduleScreen(
                             modifier = Modifier.size(44.dp)
                         )
                         Text(
-                            text = "No Ideal Schedule Yet",
+                            text = "No Ideal Flow Yet",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "Add your ideal daily blocks or load a balanced 7-aspect starter template.",
+                            text = "Add your ideal Wake → Sleep steps or load a balanced 7-aspect Circadian starter template.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -166,7 +170,7 @@ fun IdealScheduleScreen(
                             Button(onClick = onAddTemplateTask) {
                                 Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("Add Block")
+                                Text("Add Step")
                             }
                             OutlinedButton(onClick = onLoadSampleTemplate) {
                                 Text("Load Starter")
@@ -183,7 +187,7 @@ fun IdealScheduleScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Template Blocks (${uiState.templateTasks.size})",
+                        text = "Wake → Sleep Steps (${uiState.templateTasks.size})",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold
                     )
@@ -193,17 +197,36 @@ fun IdealScheduleScreen(
                     ) {
                         Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("Add Block")
+                        Text("Add Step")
                     }
                 }
             }
 
-            items(uiState.templateTasks, key = { it.id }) { task ->
-                TemplateTaskCard(
-                    task = task,
-                    onEdit = { onEditTemplateTask(task) },
-                    onDelete = { onDeleteTemplateTask(task) }
-                )
+            itemsIndexed(uiState.templateTasks, key = { _, t -> t.id }) { index, task ->
+                val predecessorLabel = if (index == 0) "Wake Up" else uiState.templateTasks[index - 1].title
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    if (index > 0) {
+                        Icon(
+                            Icons.Default.ArrowDownward,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.outline.copy(alpha = 0.6f),
+                            modifier = Modifier
+                                .padding(bottom = 4.dp)
+                                .size(15.dp)
+                        )
+                    }
+                    TemplateTaskCard(
+                        stepNumber = index + 1,
+                        task = task,
+                        predecessorLabel = predecessorLabel,
+                        canMoveUp = index > 0,
+                        canMoveDown = index < uiState.templateTasks.lastIndex,
+                        onEdit = { onEditTemplateTask(task) },
+                        onDelete = { onDeleteTemplateTask(task) },
+                        onMoveUp = { onMoveTemplateTask(task, -1) },
+                        onMoveDown = { onMoveTemplateTask(task, 1) }
+                    )
+                }
             }
         }
     }
@@ -211,9 +234,15 @@ fun IdealScheduleScreen(
 
 @Composable
 private fun TemplateTaskCard(
+    stepNumber: Int,
     task: TemplateTask,
+    predecessorLabel: String,
+    canMoveUp: Boolean,
+    canMoveDown: Boolean,
     onEdit: () -> Unit,
-    onDelete: () -> Unit
+    onDelete: () -> Unit,
+    onMoveUp: () -> Unit,
+    onMoveDown: () -> Unit
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -231,19 +260,38 @@ private fun TemplateTaskCard(
             Box(
                 modifier = Modifier
                     .width(4.dp)
-                    .height(46.dp)
+                    .height(50.dp)
                     .clip(RoundedCornerShape(2.dp))
                     .background(task.category.color)
             )
             Spacer(modifier = Modifier.width(12.dp))
 
             Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = task.formattedTimeRange(),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                    fontWeight = FontWeight.SemiBold
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = task.circadianPhase.color.copy(alpha = 0.16f)
+                    ) {
+                        Text(
+                            text = "#$stepNumber • ${task.circadianPhase.displayName}",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = task.circadianPhase.color,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
+                    Text(
+                        text = task.formattedDuration(),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(2.dp))
+
                 Text(
                     text = task.title,
                     style = MaterialTheme.typography.bodyLarge,
@@ -251,15 +299,15 @@ private fun TemplateTaskCard(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
-                if (task.notes.isNotBlank()) {
-                    Text(
-                        text = task.notes,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
+
+                Text(
+                    text = "After: $predecessorLabel",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+
                 Spacer(modifier = Modifier.height(6.dp))
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -281,9 +329,9 @@ private fun TemplateTaskCard(
                     }
 
                     val (icon, label, tint) = when (task.reminderType) {
-                        ReminderType.ALARM_CLOCK -> Triple(Icons.Default.Alarm, "Alarm Clock", Color(0xFFEA580C))
-                        ReminderType.NOTIFICATION -> Triple(Icons.Default.NotificationsActive, "Notification", MaterialTheme.colorScheme.primary)
-                        ReminderType.NONE -> Triple(Icons.Default.NotificationsOff, "No Alert", MaterialTheme.colorScheme.outline)
+                        ReminderType.ALARM_CLOCK -> Triple(Icons.Default.Alarm, "Alarm", Color(0xFFEA580C))
+                        ReminderType.NOTIFICATION -> Triple(Icons.Default.NotificationsActive, "Notify", MaterialTheme.colorScheme.primary)
+                        ReminderType.NONE -> Triple(Icons.Default.NotificationsOff, "Off", MaterialTheme.colorScheme.outline)
                     }
                     Surface(
                         shape = RoundedCornerShape(8.dp),
@@ -301,16 +349,28 @@ private fun TemplateTaskCard(
                 }
             }
 
-            IconButton(onClick = onEdit, modifier = Modifier.size(32.dp)) {
-                Icon(Icons.Default.Edit, contentDescription = "Edit template task", modifier = Modifier.size(18.dp))
-            }
-            IconButton(onClick = onDelete, modifier = Modifier.size(32.dp)) {
-                Icon(
-                    Icons.Default.DeleteOutline,
-                    contentDescription = "Delete template task",
-                    modifier = Modifier.size(18.dp),
-                    tint = MaterialTheme.colorScheme.error
-                )
+            Column(horizontalAlignment = Alignment.End) {
+                Row {
+                    IconButton(onClick = onMoveUp, enabled = canMoveUp, modifier = Modifier.size(28.dp)) {
+                        Icon(Icons.Default.KeyboardArrowUp, contentDescription = "Move up", modifier = Modifier.size(18.dp))
+                    }
+                    IconButton(onClick = onMoveDown, enabled = canMoveDown, modifier = Modifier.size(28.dp)) {
+                        Icon(Icons.Default.KeyboardArrowDown, contentDescription = "Move down", modifier = Modifier.size(18.dp))
+                    }
+                }
+                Row {
+                    IconButton(onClick = onEdit, modifier = Modifier.size(28.dp)) {
+                        Icon(Icons.Default.Edit, contentDescription = "Edit step", modifier = Modifier.size(16.dp))
+                    }
+                    IconButton(onClick = onDelete, modifier = Modifier.size(28.dp)) {
+                        Icon(
+                            Icons.Default.DeleteOutline,
+                            contentDescription = "Delete step",
+                            modifier = Modifier.size(16.dp),
+                            tint = MaterialTheme.colorScheme.error
+                        )
+                    }
+                }
             }
         }
     }

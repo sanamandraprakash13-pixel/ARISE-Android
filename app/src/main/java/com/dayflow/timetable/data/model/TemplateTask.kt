@@ -4,7 +4,7 @@ import androidx.room.Entity
 import androidx.room.PrimaryKey
 
 /**
- * Represents a task in the user's Ideal Schedule / All-Days Template.
+ * Represents a task in the user's Ideal Circadian Flow / All-Days Template.
  */
 @Entity(tableName = "template_tasks")
 data class TemplateTask(
@@ -12,30 +12,33 @@ data class TemplateTask(
     val id: Long = 0L,
     val title: String,
     val notes: String = "",
-    val startMinutes: Int,
-    val endMinutes: Int,
+    val orderIndex: Int = 0,
+    val durationMinutes: Int = 30,
+    val circadianPhaseName: String = CircadianPhase.MORNING_PEAK.name,
     val categoryName: String = TaskCategory.CAREER.name,
     val reminderTypeName: String = ReminderType.NOTIFICATION.name
 ) {
     val category: TaskCategory
         get() = TaskCategory.fromName(categoryName)
 
+    val circadianPhase: CircadianPhase
+        get() = CircadianPhase.fromName(circadianPhaseName)
+
     val reminderType: ReminderType
         get() = ReminderType.fromName(reminderTypeName)
 
-    val durationMinutes: Int
-        get() = (endMinutes - startMinutes).coerceAtLeast(1)
+    fun formattedDuration(): String = ScheduleTask.formatDuration(durationMinutes)
 
-    fun formattedTimeRange(): String =
-        "${ScheduleTask.formatMinutes(startMinutes)} – ${ScheduleTask.formatMinutes(endMinutes)}"
+    fun formattedFlowSummary(): String = "${circadianPhase.displayName} • ${formattedDuration()}"
 
-    fun toScheduleTask(dateIso: String): ScheduleTask = ScheduleTask(
+    fun toScheduleTask(dateIso: String, targetOrderIndex: Int = orderIndex): ScheduleTask = ScheduleTask(
         id = 0L,
         dateIso = dateIso,
         title = title,
         notes = notes,
-        startMinutes = startMinutes,
-        endMinutes = endMinutes,
+        orderIndex = targetOrderIndex,
+        durationMinutes = durationMinutes,
+        circadianPhaseName = circadianPhaseName,
         categoryName = categoryName,
         isCompleted = false,
         reminderEnabled = reminderType != ReminderType.NONE,

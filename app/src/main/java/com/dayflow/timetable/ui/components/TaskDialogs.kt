@@ -12,6 +12,7 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,7 +33,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.Notes
 import androidx.compose.material.icons.filled.AccessTime
 import androidx.compose.material.icons.filled.Add
@@ -40,9 +40,11 @@ import androidx.compose.material.icons.filled.Alarm
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ImageSearch
+import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material.icons.filled.WbSunny
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CenterAlignedTopAppBar
@@ -75,6 +77,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.dayflow.timetable.data.model.ActivityLog
+import com.dayflow.timetable.data.model.CircadianPhase
 import com.dayflow.timetable.data.model.EnergyImpact
 import com.dayflow.timetable.data.model.ReminderType
 import com.dayflow.timetable.data.model.ScheduleTask
@@ -83,49 +86,46 @@ import com.dayflow.timetable.domain.ScreenshotOcrService
 import kotlinx.coroutines.launch
 import java.time.LocalTime
 
-private enum class ActiveTimeField { NONE, START, END }
+data class PredecessorOption(
+    val id: Long?, // null means "Right after Wake Up"
+    val label: String,
+    val phaseLabel: String
+)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TaskEditorScreen(
     screenTitle: String,
     confirmLabel: String,
+    predecessorOptions: List<PredecessorOption>,
     initialTitle: String = "",
     initialNotes: String = "",
-    initialStartMinutes: Int? = null,
-    initialEndMinutes: Int? = null,
+    initialCircadianPhase: CircadianPhase = CircadianPhase.MORNING_PEAK,
+    initialDurationMinutes: Int = 30,
+    initialAfterTaskId: Long? = null,
     initialCategory: TaskCategory = TaskCategory.CAREER,
     initialReminderType: ReminderType = ReminderType.NOTIFICATION,
     onDismiss: () -> Unit,
     onSave: (
         title: String,
         notes: String,
-        startMinutes: Int,
-        endMinutes: Int,
+        circadianPhase: CircadianPhase,
+        durationMinutes: Int,
+        afterTaskId: Long?,
         category: TaskCategory,
         reminderType: ReminderType
     ) -> Unit
 ) {
     BackHandler(onBack = onDismiss)
 
-    val defaultStart = remember {
-        val now = LocalTime.now()
-        val mins = now.hour * 60 + now.minute
-        val nextQuarter = ((mins + 14) / 15) * 15
-        nextQuarter.coerceIn(6 * 60, 22 * 60)
-    }
-
     var title by remember { mutableStateOf(initialTitle) }
     var notes by remember { mutableStateOf(initialNotes) }
-    var startMinutes by remember { mutableIntStateOf(initialStartMinutes ?: defaultStart) }
-    var endMinutes by remember {
-        mutableIntStateOf(initialEndMinutes ?: (defaultStart + 45).coerceAtMost(23 * 60 + 45))
-    }
+    var circadianPhase by remember { mutableStateOf(initialCircadianPhase) }
+    var durationMinutes by remember { mutableIntStateOf(initialDurationMinutes) }
+    var selectedAfterTaskId by remember { mutableStateOf(initialAfterTaskId) }
     var selectedCategory by remember { mutableStateOf(initialCategory) }
     var reminderType by remember { mutableStateOf(initialReminderType) }
-    var activeTimeField by remember { mutableStateOf(ActiveTimeField.NONE) }
 
-    val durationMinutes = (endMinutes - startMinutes).coerceAtLeast(5)
     val accent = selectedCategory.color
 
     Scaffold(
@@ -144,7 +144,7 @@ fun TaskEditorScreen(
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "${selectedCategory.displayName} • ${formatDuration(durationMinutes)}",
+                            text = "${circadianPhase.displayName} • ${formatDuration(durationMinutes)}",
                             style = MaterialTheme.typography.labelSmall,
                             color = accent,
                             fontWeight = FontWeight.SemiBold
@@ -154,7 +154,15 @@ fun TaskEditorScreen(
                 actions = {
                     TextButton(
                         onClick = {
-                            onSave(title, notes, startMinutes, endMinutes, selectedCategory, reminderType)
+                            onSave(
+                                title,
+                                notes,
+                                circadianPhase,
+                                durationMinutes,
+                                selectedAfterTaskId,
+                                selectedCategory,
+                                reminderType
+                            )
                         },
                         enabled = title.isNotBlank()
                     ) {
@@ -178,7 +186,15 @@ fun TaskEditorScreen(
                 ) {
                     Button(
                         onClick = {
-                            onSave(title, notes, startMinutes, endMinutes, selectedCategory, reminderType)
+                            onSave(
+                                title,
+                                notes,
+                                circadianPhase,
+                                durationMinutes,
+                                selectedAfterTaskId,
+                                selectedCategory,
+                                reminderType
+                            )
                         },
                         enabled = title.isNotBlank(),
                         shape = RoundedCornerShape(16.dp),
@@ -212,7 +228,7 @@ fun TaskEditorScreen(
                 value = title,
                 onValueChange = { title = it },
                 label = { Text("What's the task?") },
-                placeholder = { Text("e.g., Morning Workout, Deep Work") },
+                placeholder = { Text("e.g., Morning Sunlight, Deep Focus") },
                 singleLine = true,
                 textStyle = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                 shape = RoundedCornerShape(18.dp),
@@ -234,109 +250,150 @@ fun TaskEditorScreen(
                 )
             }
 
-            // 3. Effortless Time Block Picker
+            // 3. Circadian Rhythm Phase Grid (All 5 phases visible at once!)
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                SectionHeader("Schedule Time", "Tap Start or End to pick quickly")
+                SectionHeader("Circadian Phase", "Align with your biological rhythm")
+                CircadianPhaseGrid(
+                    selectedPhase = circadianPhase,
+                    onSelect = { circadianPhase = it }
+                )
+            }
+
+            // 4. Predecessor Selector ("Comes After")
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                SectionHeader("Comes After (Predecessor)", "Chain from Wake Up → Sleep")
                 Surface(
-                    shape = RoundedCornerShape(22.dp),
+                    shape = RoundedCornerShape(20.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            predecessorOptions.forEach { option ->
+                                val isSelected = selectedAfterTaskId == option.id
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = if (isSelected) accent else MaterialTheme.colorScheme.surface,
+                                    border = BorderStroke(
+                                        width = if (isSelected) 1.5.dp else 1.dp,
+                                        color = if (isSelected) accent else MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)
+                                    ),
+                                    modifier = Modifier.clickable { selectedAfterTaskId = option.id }
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = if (option.id == null) Icons.Default.WbSunny else Icons.Default.Link,
+                                            contentDescription = null,
+                                            tint = if (isSelected) Color.White else accent,
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                        Column {
+                                            Text(
+                                                text = option.label,
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.Bold,
+                                                color = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurface,
+                                                maxLines = 1
+                                            )
+                                            Text(
+                                                text = option.phaseLabel,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = if (isSelected) Color.White.copy(alpha = 0.85f) else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 5. Effortless Duration Picker (No wall-clock times!)
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                SectionHeader("Duration", "Triggers next task when done")
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
                     color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
                         modifier = Modifier.padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        // Start -> End Summary Cards
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            TimePillCard(
-                                label = "START",
-                                timeText = ScheduleTask.formatMinutes(startMinutes),
-                                selected = activeTimeField == ActiveTimeField.START,
-                                accent = accent,
-                                onClick = {
-                                    activeTimeField = if (activeTimeField == ActiveTimeField.START) {
-                                        ActiveTimeField.NONE
-                                    } else {
-                                        ActiveTimeField.START
-                                    }
-                                },
-                                modifier = Modifier.weight(1f)
-                            )
-
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(18.dp)
-                            )
-
-                            TimePillCard(
-                                label = "END",
-                                timeText = ScheduleTask.formatMinutes(endMinutes),
-                                selected = activeTimeField == ActiveTimeField.END,
-                                accent = accent,
-                                onClick = {
-                                    activeTimeField = if (activeTimeField == ActiveTimeField.END) {
-                                        ActiveTimeField.NONE
-                                    } else {
-                                        ActiveTimeField.END
-                                    }
-                                },
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-
-                        // Inline 2-Tap Digital Time Selector (No awkward dials!)
-                        AnimatedVisibility(
-                            visible = activeTimeField != ActiveTimeField.NONE,
-                            enter = expandVertically() + fadeIn(),
-                            exit = shrinkVertically() + fadeOut()
-                        ) {
-                            val editingStart = activeTimeField == ActiveTimeField.START
-                            val currentMinutes = if (editingStart) startMinutes else endMinutes
-                            InlineFastTimePicker(
-                                label = if (editingStart) "Pick Start Time" else "Pick End Time",
-                                minutes = currentMinutes,
-                                accent = accent,
-                                onMinutesChange = { updated ->
-                                    if (editingStart) {
-                                        val keepDur = (endMinutes - startMinutes).coerceAtLeast(15)
-                                        startMinutes = updated.coerceIn(0, 23 * 60 + 50)
-                                        endMinutes = (startMinutes + keepDur).coerceAtMost(24 * 60)
-                                    } else {
-                                        endMinutes = updated.coerceIn(startMinutes + 5, 24 * 60)
-                                    }
-                                },
-                                onDone = { activeTimeField = ActiveTimeField.NONE }
-                            )
-                        }
-
-                        // Quick Duration Bar (All visible in 1 clean row)
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(
-                                text = "Quick Duration",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                fontWeight = FontWeight.SemiBold
+                                text = formatDuration(durationMinutes),
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = accent
                             )
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                listOf(15, 30, 45, 60, 90, 120).forEach { mins ->
+                                Surface(
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.surface,
+                                    modifier = Modifier
+                                        .size(32.dp)
+                                        .clickable { durationMinutes = (durationMinutes - 5).coerceAtLeast(5) }
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(Icons.Default.Remove, contentDescription = "-5m", modifier = Modifier.size(16.dp))
+                                    }
+                                }
+                                Text(
+                                    text = "±5m",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Surface(
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.surface,
+                                    modifier = Modifier
+                                        .size(32.dp)
+                                        .clickable { durationMinutes = (durationMinutes + 5).coerceAtMost(360) }
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(Icons.Default.Add, contentDescription = "+5m", modifier = Modifier.size(16.dp))
+                                    }
+                                }
+                            }
+                        }
+
+                        // 2 compact rows of 4 presets (zero scrolling)
+                        listOf(listOf(10, 15, 20, 30), listOf(45, 60, 90, 120)).forEach { row ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                row.forEach { mins ->
                                     val isSelected = durationMinutes == mins
                                     Surface(
                                         modifier = Modifier
                                             .weight(1f)
-                                            .clickable {
-                                                endMinutes = (startMinutes + mins).coerceAtMost(24 * 60)
-                                            },
-                                        shape = RoundedCornerShape(10.dp),
+                                            .clickable { durationMinutes = mins },
+                                        shape = RoundedCornerShape(12.dp),
                                         color = if (isSelected) accent else MaterialTheme.colorScheme.surface,
                                         border = BorderStroke(
                                             1.dp,
@@ -345,11 +402,11 @@ fun TaskEditorScreen(
                                     ) {
                                         Text(
                                             text = formatDurationShort(mins),
-                                            style = MaterialTheme.typography.labelSmall,
+                                            style = MaterialTheme.typography.labelMedium,
                                             fontWeight = FontWeight.Bold,
                                             color = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurface,
                                             textAlign = TextAlign.Center,
-                                            modifier = Modifier.padding(vertical = 8.dp)
+                                            modifier = Modifier.padding(vertical = 9.dp)
                                         )
                                     }
                                 }
@@ -359,9 +416,9 @@ fun TaskEditorScreen(
                 }
             }
 
-            // 4. Reminder Mode Cards
+            // 6. Reminder Mode Cards
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                SectionHeader("Reminder Style", "Notification or full Alarm Clock")
+                SectionHeader("Transition Alert", "How to alert when predecessor finishes")
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -396,7 +453,7 @@ fun TaskEditorScreen(
                 }
             }
 
-            // 5. Optional Notes
+            // 7. Optional Notes
             OutlinedTextField(
                 value = notes,
                 onValueChange = { notes = it },
@@ -410,6 +467,87 @@ fun TaskEditorScreen(
             )
 
             Spacer(modifier = Modifier.height(16.dp))
+        }
+    }
+}
+
+@Composable
+private fun CircadianPhaseGrid(
+    selectedPhase: CircadianPhase,
+    onSelect: (CircadianPhase) -> Unit
+) {
+    val all = CircadianPhase.entries
+    val row1 = all.take(3)
+    val row2 = all.drop(3)
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            row1.forEach { phase ->
+                CircadianPhaseTile(
+                    phase = phase,
+                    selected = selectedPhase == phase,
+                    onClick = { onSelect(phase) },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            row2.forEach { phase ->
+                CircadianPhaseTile(
+                    phase = phase,
+                    selected = selectedPhase == phase,
+                    onClick = { onSelect(phase) },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CircadianPhaseTile(
+    phase: CircadianPhase,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier.clickable { onClick() },
+        shape = RoundedCornerShape(14.dp),
+        color = if (selected) phase.color.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+        border = BorderStroke(
+            width = if (selected) 1.8.dp else 1.dp,
+            color = if (selected) phase.color else MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)
+        )
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                text = phase.displayName,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
+                color = if (selected) phase.color else MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center
+            )
+            Text(
+                text = phase.windowHint,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center
+            )
         }
     }
 }
@@ -811,9 +949,6 @@ fun ActivityLogEditorScreen(
     }
 }
 
-/**
- * Displays all 7 Life Aspects in a crisp 4 + 3 tile grid — 100% visible at once with zero scrolling.
- */
 @Composable
 private fun SevenAspectsGrid(
     selectedCategory: TaskCategory,
@@ -951,10 +1086,6 @@ private fun TimePillCard(
     }
 }
 
-/**
- * Effortless 2-tap inline time picker: pick Hour (1-12), pick Minute (5-min steps or +/-1m fine tune),
- * and toggle AM/PM — no scrolling or tiny clock dials.
- */
 @Composable
 internal fun InlineFastTimePicker(
     label: String,
@@ -993,7 +1124,6 @@ internal fun InlineFastTimePicker(
             modifier = Modifier.padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // Header + AM/PM toggle + Done
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -1021,7 +1151,6 @@ internal fun InlineFastTimePicker(
                 }
             }
 
-            // Hour Grid: 2 compact rows of 6 (1..12)
             Text(
                 text = "Hour",
                 style = MaterialTheme.typography.labelSmall,
@@ -1056,7 +1185,6 @@ internal fun InlineFastTimePicker(
                 }
             }
 
-            // Minute Grid: 2 compact rows of 6 (:00..:55) + fine +/- 1m controls
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -1225,15 +1353,7 @@ private fun SectionHeader(title: String, subtitle: String) {
     }
 }
 
-private fun formatDuration(minutes: Int): String {
-    val hrs = minutes / 60
-    val rem = minutes % 60
-    return when {
-        hrs > 0 && rem > 0 -> "${hrs}h ${rem}m"
-        hrs > 0 -> "${hrs}h"
-        else -> "${rem}m"
-    }
-}
+private fun formatDuration(minutes: Int): String = ScheduleTask.formatDuration(minutes)
 
 private fun formatDurationShort(minutes: Int): String = when (minutes) {
     60 -> "1h"

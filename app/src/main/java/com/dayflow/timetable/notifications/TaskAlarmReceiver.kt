@@ -13,6 +13,7 @@ class TaskAlarmReceiver : BroadcastReceiver() {
         val taskId = intent.getLongExtra(TaskAlarmScheduler.EXTRA_TASK_ID, -1L)
         if (taskId <= 0L) return
         val isSnoozed = intent.getBooleanExtra(TaskAlarmScheduler.EXTRA_IS_SNOOZED, false)
+        val predecessorTitle = intent.getStringExtra(TaskAlarmScheduler.EXTRA_PREDECESSOR_TITLE)
 
         val pendingResult = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
@@ -20,7 +21,12 @@ class TaskAlarmReceiver : BroadcastReceiver() {
                 val dao = AppDatabase.getInstance(context).scheduleTaskDao()
                 val task = dao.getTaskById(taskId)
                 if (task != null && !task.isCompleted && (task.reminderEnabled || isSnoozed)) {
-                    NotificationHelper.showTaskReminder(context, task, isSnoozed = isSnoozed)
+                    NotificationHelper.showTaskReminder(
+                        context = context,
+                        task = task,
+                        isSnoozed = isSnoozed,
+                        predecessorTitle = predecessorTitle
+                    )
                 }
             } finally {
                 pendingResult.finish()

@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import com.dayflow.timetable.DayFlowApplication
 import com.dayflow.timetable.data.SleepScheduleConfig
 import com.dayflow.timetable.data.model.ActivityLog
+import com.dayflow.timetable.data.model.CircadianPhase
 import com.dayflow.timetable.data.model.EnergyImpact
 import com.dayflow.timetable.data.model.ReminderType
 import com.dayflow.timetable.data.model.ScheduleTask
@@ -53,18 +54,16 @@ data class TimetableUiState(
     val progressFraction: Float
         get() = if (totalCount == 0) 0f else completedCount.toFloat() / totalCount.toFloat()
 
+    /** In Circadian Flow, the active task is the first incomplete node in the Wake -> Sleep chain. */
     val currentTask: ScheduleTask?
-        get() = if (!isToday) null else tasks.firstOrNull {
-            !it.isCompleted && nowMinutes in it.startMinutes until it.endMinutes
-        }
+        get() = tasks.firstOrNull { !it.isCompleted }
 
+    /** The immediate successor waiting right after the current active task. */
     val nextTask: ScheduleTask?
-        get() = if (!isToday) {
-            tasks.firstOrNull { !it.isCompleted }
-        } else {
-            tasks.firstOrNull { !it.isCompleted && it.startMinutes > nowMinutes }
-        }
+        get() = tasks.filter { !it.isCompleted }.getOrNull(1)
 
+    val totalFlowMinutes: Int get() = tasks.sumOf { it.durationMinutes }
+    val remainingFlowMinutes: Int get() = tasks.filter { !it.isCompleted }.sumOf { it.durationMinutes }
     val totalLoggedMinutes: Int get() = activityLogs.sumOf { it.durationMinutes }
 }
 
@@ -137,7 +136,6 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
         val suggestions = SuggestionEngine.suggestActivities(
             scheduledTasks = core.tasks,
             activityLogs = core.logs,
-            nowMinutes = if (core.date == LocalDate.now()) core.nowMin else 9 * 60,
             refreshSeed = core.seed,
             selectedCategories = selectedCategories,
             count = 3
@@ -205,7 +203,7 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
         selectedSuggestionCategoriesFlow.value = emptySet()
     }
 
-    // --- Sleep Schedule & Tracker ---
+    // --- Sleep Schedule & Wake-to-Sleep Anchor ---
 
     fun updateSleepSchedule(bedtimeMinutes: Int, wakeMinutes: Int) {
         sleepPreferences.updateSchedule(bedtimeMinutes, wakeMinutes)
@@ -229,6 +227,8 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
         viewModelScope.launch {
             val completed = repository.wakeUpFromActiveSleep()
             nowMillisFlow.value = System.currentTimeMillis()
+            val todayTasks = repository.getTasksForDate(LocalDate.now().toString())
+            TaskAlarmScheduler.syncChainAlarms(appContext, todayTasks)
             TimetableWidgetProvider.requestWidgetUpdate(appContext)
             onCompleted(completed)
         }
@@ -240,42 +240,53 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
-    // --- Schedule Tasks ---
+    // --- Circadian Flow Schedule Tasks ---
 
     fun saveTask(
         existingId: Long = 0L,
         title: String,
         notes: String,
-        startMinutes: Int,
-        endMinutes: Int,
+        circadianPhase: CircadianPhase,
+        durationMinutes: Int,
+        afterTaskId: Long?,
         category: TaskCategory,
         reminderType: ReminderType,
         isCompleted: Boolean = false
     ) {
         val cleanTitle = title.trim()
         if (cleanTitle.isEmpty()) return
-        val safeStart = startMinutes.coerceIn(0, 23 * 60 + 45)
-        val safeEnd = endMinutes.coerceAtLeast(safeStart + 5).coerceAtMost(24 * 60)
+        val dateIso = selectedDateFlow.value.toString()
 
         viewModelScope.launch {
-            val saved = repository.saveTask(
-                ScheduleTask(
+            repository.saveTaskInChain(
+                task = ScheduleTask(
                     id = existingId,
-                    dateIso = selectedDateFlow.value.toString(),
+                    dateIso = dateIso,
                     title = cleanTitle,
                     notes = notes.trim(),
-                    startMinutes = safeStart,
-                    endMinutes = safeEnd,
+                    durationMinutes = durationMinutes.coerceIn(5, 480),
+                    circadianPhaseName = circadianPhase.name,
                     categoryName = category.name,
                     isCompleted = isCompleted,
                     reminderEnabled = reminderType != ReminderType.NONE,
                     reminderTypeName = reminderType.name
-                )
+                ),
+                afterTaskId = afterTaskId
             )
-            if (saved.reminderType != ReminderType.NONE && !saved.isCompleted) {
-                TaskAlarmScheduler.scheduleTask(appContext, saved)
-            } else {
-                TaskAlarmScheduler.cancelTask(appContext, saved.id)
+            val updatedDay = repository.getTasksForDate(dateIso)
+            if (dateIso == LocalDate.now().toString()) {
+                TaskAlarmScheduler.syncChainAlarms(appContext, updatedDay)
+            }
+            TimetableWidgetProvider.requestWidgetUpdate(appContext)
+        }
+    }
+
+    fun moveTaskInChain(task: ScheduleTask, delta: Int) {
+        viewModelScope.launch {
+            repository.moveTaskInChain(task.dateIso, task.id, delta)
+            if (task.dateIso == LocalDate.now().toString()) {
+                val updated = repository.getTasksForDate(task.dateIso)
+                TaskAlarmScheduler.syncChainAlarms(appContext, updated)
             }
             TimetableWidgetProvider.requestWidgetUpdate(appContext)
         }
@@ -288,8 +299,10 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
             if (nowDone) {
                 TaskAlarmScheduler.cancelTask(appContext, task.id)
                 NotificationHelper.cancelNotification(appContext, task.id)
-            } else if (task.reminderType != ReminderType.NONE) {
-                TaskAlarmScheduler.scheduleTask(appContext, task.copy(isCompleted = false))
+            }
+            val updatedDay = repository.getTasksForDate(task.dateIso)
+            if (task.dateIso == LocalDate.now().toString()) {
+                TaskAlarmScheduler.syncChainAlarms(appContext, updatedDay)
             }
             TimetableWidgetProvider.requestWidgetUpdate(appContext)
         }
@@ -300,48 +313,60 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
             repository.deleteTask(task)
             TaskAlarmScheduler.cancelTask(appContext, task.id)
             NotificationHelper.cancelNotification(appContext, task.id)
+            if (task.dateIso == LocalDate.now().toString()) {
+                val updated = repository.getTasksForDate(task.dateIso)
+                TaskAlarmScheduler.syncChainAlarms(appContext, updated)
+            }
             TimetableWidgetProvider.requestWidgetUpdate(appContext)
         }
     }
 
     fun loadSampleDay() {
         viewModelScope.launch {
-            val inserted = repository.loadSampleDay(selectedDateFlow.value.toString())
-            inserted.forEach { task ->
-                TaskAlarmScheduler.scheduleTask(appContext, task)
+            val dateIso = selectedDateFlow.value.toString()
+            repository.loadSampleDay(dateIso)
+            if (dateIso == LocalDate.now().toString()) {
+                val updated = repository.getTasksForDate(dateIso)
+                TaskAlarmScheduler.syncChainAlarms(appContext, updated)
             }
             TimetableWidgetProvider.requestWidgetUpdate(appContext)
         }
     }
 
-    // --- Ideal Schedule / All-Days Template ---
+    // --- Ideal Circadian Flow / All-Days Template ---
 
     fun saveTemplateTask(
         existingId: Long = 0L,
         title: String,
         notes: String,
-        startMinutes: Int,
-        endMinutes: Int,
+        circadianPhase: CircadianPhase,
+        durationMinutes: Int,
+        afterTaskId: Long?,
         category: TaskCategory,
         reminderType: ReminderType
     ) {
         val cleanTitle = title.trim()
         if (cleanTitle.isEmpty()) return
-        val safeStart = startMinutes.coerceIn(0, 23 * 60 + 45)
-        val safeEnd = endMinutes.coerceAtLeast(safeStart + 5).coerceAtMost(24 * 60)
 
         viewModelScope.launch {
-            repository.saveTemplateTask(
-                TemplateTask(
+            repository.saveTemplateTaskInChain(
+                task = TemplateTask(
                     id = existingId,
                     title = cleanTitle,
                     notes = notes.trim(),
-                    startMinutes = safeStart,
-                    endMinutes = safeEnd,
+                    durationMinutes = durationMinutes.coerceIn(5, 480),
+                    circadianPhaseName = circadianPhase.name,
                     categoryName = category.name,
                     reminderTypeName = reminderType.name
-                )
+                ),
+                afterTaskId = afterTaskId
             )
+        }
+    }
+
+    fun moveTemplateTask(task: TemplateTask, delta: Int) {
+        viewModelScope.launch {
+            repository.moveTemplateTaskInChain(task.id, delta)
         }
     }
 
@@ -360,9 +385,11 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun applyIdealTemplateToSelectedDay(onComplete: (Int) -> Unit) {
         viewModelScope.launch {
-            val added = repository.applyIdealTemplateToDate(selectedDateFlow.value.toString())
-            added.forEach { task ->
-                TaskAlarmScheduler.scheduleTask(appContext, task)
+            val dateIso = selectedDateFlow.value.toString()
+            val added = repository.applyIdealTemplateToDate(dateIso)
+            if (dateIso == LocalDate.now().toString()) {
+                val updated = repository.getTasksForDate(dateIso)
+                TaskAlarmScheduler.syncChainAlarms(appContext, updated)
             }
             TimetableWidgetProvider.requestWidgetUpdate(appContext)
             onComplete(added.size)
@@ -375,18 +402,23 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
-    fun previewReminder(task: ScheduleTask) {
+    fun previewReminder(task: ScheduleTask, predecessorTitle: String? = null) {
         if (task.reminderType == ReminderType.ALARM_CLOCK) {
             val intent = Intent(appContext, AlarmClockActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK
                 putExtra(AlarmClockActivity.EXTRA_TASK_ID, task.id)
                 putExtra(AlarmClockActivity.EXTRA_TASK_TITLE, task.title)
-                putExtra(AlarmClockActivity.EXTRA_TASK_TIME, task.formattedTimeRange())
+                putExtra(AlarmClockActivity.EXTRA_TASK_TIME, task.formattedFlowSummary())
                 putExtra(AlarmClockActivity.EXTRA_TASK_CATEGORY, task.category.name)
             }
             appContext.startActivity(intent)
         } else {
-            NotificationHelper.showTaskReminder(appContext, task, isSnoozed = false)
+            NotificationHelper.showTaskReminder(
+                context = appContext,
+                task = task,
+                isSnoozed = false,
+                predecessorTitle = predecessorTitle
+            )
         }
     }
 
@@ -429,8 +461,9 @@ class TimetableViewModel(application: Application) : AndroidViewModel(applicatio
         saveTask(
             title = suggestion.title,
             notes = suggestion.description,
-            startMinutes = suggestion.suggestedStartMinutes,
-            endMinutes = suggestion.suggestedEndMinutes,
+            circadianPhase = suggestion.recommendedPhase,
+            durationMinutes = suggestion.durationMinutes,
+            afterTaskId = suggestion.suggestedAfterTaskId,
             category = suggestion.category,
             reminderType = ReminderType.NOTIFICATION
         )

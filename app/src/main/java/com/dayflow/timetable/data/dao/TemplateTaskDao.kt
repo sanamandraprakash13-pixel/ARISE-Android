@@ -12,10 +12,10 @@ import kotlinx.coroutines.flow.Flow
 @Dao
 interface TemplateTaskDao {
 
-    @Query("SELECT * FROM template_tasks ORDER BY startMinutes ASC, id ASC")
+    @Query("SELECT * FROM template_tasks ORDER BY orderIndex ASC, id ASC")
     fun observeTemplateTasks(): Flow<List<TemplateTask>>
 
-    @Query("SELECT * FROM template_tasks ORDER BY startMinutes ASC, id ASC")
+    @Query("SELECT * FROM template_tasks ORDER BY orderIndex ASC, id ASC")
     suspend fun getTemplateTasks(): List<TemplateTask>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
@@ -26,6 +26,9 @@ interface TemplateTaskDao {
 
     @Update
     suspend fun update(task: TemplateTask)
+
+    @Update
+    suspend fun updateAll(tasks: List<TemplateTask>)
 
     @Delete
     suspend fun delete(task: TemplateTask)

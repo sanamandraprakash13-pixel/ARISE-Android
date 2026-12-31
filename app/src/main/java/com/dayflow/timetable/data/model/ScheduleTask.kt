@@ -11,8 +11,9 @@ data class ScheduleTask(
     val dateIso: String, // YYYY-MM-DD
     val title: String,
     val notes: String = "",
-    val startMinutes: Int, // 0..1439 (minutes from midnight)
-    val endMinutes: Int,   // 0..1440
+    val orderIndex: Int = 0, // Position in the Wake -> Sleep predecessor/successor chain
+    val durationMinutes: Int = 30,
+    val circadianPhaseName: String = CircadianPhase.MORNING_PEAK.name,
     val categoryName: String = TaskCategory.CAREER.name,
     val isCompleted: Boolean = false,
     val reminderEnabled: Boolean = true,
@@ -22,19 +23,30 @@ data class ScheduleTask(
     val category: TaskCategory
         get() = TaskCategory.fromName(categoryName)
 
+    val circadianPhase: CircadianPhase
+        get() = CircadianPhase.fromName(circadianPhaseName)
+
     val reminderType: ReminderType
         get() = if (!reminderEnabled) ReminderType.NONE else ReminderType.fromName(reminderTypeName)
 
-    val durationMinutes: Int
-        get() = (endMinutes - startMinutes).coerceAtLeast(1)
-
     fun normalizedKey(): String = title.trim().lowercase(Locale.US)
 
-    fun formattedTimeRange(): String = "${formatMinutes(startMinutes)} – ${formatMinutes(endMinutes)}"
+    fun formattedDuration(): String = formatDuration(durationMinutes)
 
-    fun formattedStartTime(): String = formatMinutes(startMinutes)
+    fun formattedFlowSummary(): String = "${circadianPhase.displayName} • ${formattedDuration()}"
 
     companion object {
+        fun formatDuration(minutes: Int): String {
+            val safe = minutes.coerceAtLeast(1)
+            val hrs = safe / 60
+            val rem = safe % 60
+            return when {
+                hrs > 0 && rem > 0 -> "${hrs}h ${rem}m"
+                hrs > 0 -> "${hrs}h"
+                else -> "${rem}m"
+            }
+        }
+
         fun formatMinutes(totalMinutes: Int): String {
             val clamped = totalMinutes.coerceIn(0, 24 * 60)
             val hour24 = (clamped / 60) % 24
